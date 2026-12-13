@@ -1,0 +1,129 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: #0d0f14;
+  color: #f5f7fa;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.12s ease, background-color 0.15s ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.96);
+  opacity: 0.85;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="url"] {
+  font-family: inherit;
+  font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+input[type="range"].aura-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  margin: 0;
+  touch-action: none;
+}
+
+input[type="range"].aura-slider:focus {
+  outline: none;
+}
+
+input[type="range"].aura-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+input[type="range"].aura-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid rgba(13, 15, 20, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  margin-top: -6.5px;
+}
+
+input[type="range"].aura-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+input[type="range"].aura-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid rgba(13, 15, 20, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.aura-app {
+  min-height: 100dvh;
+  background: radial-gradient(circle at 20% 0%, rgba(45, 78, 118, 0.28), transparent 55%),
+    radial-gradient(circle at 85% 15%, rgba(84, 52, 92, 0.22), transparent 50%),
+    #0d0f14;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+}
+
+.aura-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  background: rgba(16, 20, 28, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+}
+
+.aura-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  background: rgba(26, 32, 44, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 60;
+}

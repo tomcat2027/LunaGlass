@@ -1,0 +1,24 @@
+# Gradle & Android
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+keystore.properties
+*.iml
+.idea/
+captures/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Web Remote (Node / Vite)
+web-remote/node_modules/
+web-remote/dist/
+web-remote/.vite/
+
+# macOS / OS
+.DS_Store
+Thumbs.db
