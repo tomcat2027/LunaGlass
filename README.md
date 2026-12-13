@@ -2,7 +2,7 @@
 
 为 Android TV 打造的私有音乐库播放器。用 FLAC 无损音质听收藏的专辑，在 4K 大屏上看高清封面和逐行同步的歌词。
 
-[下载正式版 APK](https://music.enlibb.cn/download/LunaGlass.apk) · [版本记录](https://github.com/tomcat2027/LunaGlass/releases) · [问题反馈](https://github.com/tomcat2027/LunaGlass/issues)
+[下载正式版 APK](https://music.enlibb.cn/download/LunaGlass.apk) · [GitHub 发行版](https://github.com/tomcat2027/LunaGlass/releases) · [Gitee 发行版](https://gitee.com/tomcat2027/lunaglass/releases) · [问题反馈](https://github.com/tomcat2027/LunaGlass/issues)
 
 ![露娜唱片播放界面，黑胶唱片与同步歌词](docs/screenshots/tv-now-playing.png)
 
