@@ -30,7 +30,6 @@ data class UserSettings(
     val hiResPassthrough: Boolean = false,
     val gaplessEnabled: Boolean = true,
     val cacheLimitMb: Int = 500,
-    val showDemoTracks: Boolean = true,
     val pairingToken: String = "",
     val lastTrackId: String? = null,
     val lastPositionMs: Long = 0L,
@@ -55,7 +54,6 @@ class AppPreferences @Inject constructor(
         val HIRES_PASSTHROUGH = booleanPreferencesKey("hires_passthrough")
         val GAPLESS = booleanPreferencesKey("gapless")
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
-        val SHOW_DEMO_TRACKS = booleanPreferencesKey("show_demo_tracks")
         val PAIRING_TOKEN = stringPreferencesKey("pairing_token")
         val LAST_TRACK_ID = stringPreferencesKey("last_track_id")
         val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
@@ -79,7 +77,6 @@ class AppPreferences @Inject constructor(
             hiResPassthrough = p[Keys.HIRES_PASSTHROUGH] ?: false,
             gaplessEnabled = p[Keys.GAPLESS] ?: true,
             cacheLimitMb = p[Keys.CACHE_LIMIT_MB] ?: 500,
-            showDemoTracks = p[Keys.SHOW_DEMO_TRACKS] ?: true,
             pairingToken = p[Keys.PAIRING_TOKEN].orEmpty(),
             lastTrackId = p[Keys.LAST_TRACK_ID],
             lastPositionMs = p[Keys.LAST_POSITION_MS] ?: 0L,
@@ -159,10 +156,6 @@ class AppPreferences @Inject constructor(
 
     suspend fun setCacheLimitMb(limitMb: Int) {
         context.auraDataStore.edit { it[Keys.CACHE_LIMIT_MB] = limitMb }
-    }
-
-    suspend fun setShowDemoTracks(show: Boolean) {
-        context.auraDataStore.edit { it[Keys.SHOW_DEMO_TRACKS] = show }
     }
 
     suspend fun saveLastPlaybackSession(state: PlaybackState) {

@@ -17,7 +17,6 @@ import com.auramusic.tv.core.data.db.PlaylistTrackCrossRef
 import com.auramusic.tv.core.data.db.SourceDao
 import com.auramusic.tv.core.data.db.SourceEntity
 import com.auramusic.tv.core.data.db.TrackDao
-import com.auramusic.tv.core.data.demo.BuiltInDemoTracks
 import com.auramusic.tv.core.data.prefs.AppPreferences
 import com.auramusic.tv.core.data.scanner.LibrarySyncManager
 import dagger.Module
@@ -26,13 +25,11 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
@@ -58,47 +55,20 @@ class MusicRepository @Inject constructor(
 
     val sourcesFlow: Flow<List<SourceEntity>> = sourceDao.observeAllSources()
 
-    /** Single-Source Adaptive Subtraction: true only when >= 2 external sources are active. */
+    /** Single-Source Adaptive Subtraction: true only when >= 2 sources are active. */
     val isMultiSourceMode: Flow<Boolean> = sourcesFlow.map { sources ->
-        sources.count { it.type != SourceType.DEMO.name } >= 2
+        sources.size >= 2
     }
 
-    val externalTrackCountFlow: Flow<Int> = trackDao.observeExternalTrackCount()
-
     /**
-     * Combines Room tracks with Built-in Demo tracks (auto-hidden once external tracks exist,
-     * unless explicitly enabled in Settings).
+     * Streams all visible Room tracks mapped to [AudioTrack].
      */
-    val allPlayableTracksFlow: Flow<List<AudioTrack>> = combine(
-        trackDao.observeVisibleTracks(),
-        preferences.settingsFlow.map { it.showDemoTracks }.distinctUntilChanged()
-    ) { dbTracks, showDemo ->
-        val realTracks = dbTracks.map { it.toAudioTrack() }
-        val shouldIncludeDemo = realTracks.isEmpty() && showDemo
-        if (shouldIncludeDemo) BuiltInDemoTracks.tracks else realTracks
-    }.flowOn(Dispatchers.Default)
+    val allPlayableTracksFlow: Flow<List<AudioTrack>> = trackDao.observeVisibleTracks()
+        .map { dbTracks -> dbTracks.map { it.toAudioTrack() } }
+        .flowOn(Dispatchers.Default)
 
     fun observeAlbums(filterSourceId: String? = null): Flow<List<AlbumSummary>> =
-        combine(
-            trackDao.observeAlbumSummaries(filterSourceId),
-            preferences.settingsFlow.map { it.showDemoTracks }.distinctUntilChanged()
-        ) { dbAlbums, showDemo ->
-            if (dbAlbums.isEmpty() && filterSourceId == null && showDemo) {
-                BuiltInDemoTracks.tracks.map { t ->
-                    AlbumSummary(
-                        album = t.album,
-                        artist = t.artist,
-                        coverUri = t.coverUri,
-                        trackCount = 1,
-                        codec = t.codec,
-                        sourceType = t.sourceType.name,
-                        firstTrackId = t.id
-                    )
-                }
-            } else {
-                dbAlbums
-            }
-        }
+        trackDao.observeAlbumSummaries(filterSourceId)
 
     val recentTracksFlow: Flow<List<AudioTrack>> =
         historyDao.observeRecentTracks(30).map { list -> list.map { it.toAudioTrack() } }
@@ -108,36 +78,21 @@ class MusicRepository @Inject constructor(
 
     val playlistsFlow: Flow<List<PlaylistEntity>> = playlistDao.observePlaylists()
 
-    suspend fun getAlbumTracks(albumName: String): List<AudioTrack> {
-        val db = trackDao.getTracksByAlbum(albumName).map { it.toAudioTrack() }
-        if (db.isNotEmpty()) return db
-        return BuiltInDemoTracks.tracks.filter { it.album == albumName }
-    }
+    suspend fun getAlbumTracks(albumName: String): List<AudioTrack> =
+        trackDao.getTracksByAlbum(albumName).map { it.toAudioTrack() }
 
-    suspend fun getRandomWalkTracks(limit: Int = 50): List<AudioTrack> {
-        val db = trackDao.getRandomTracks(limit).map { it.toAudioTrack() }
-        return db.ifEmpty { BuiltInDemoTracks.tracks.shuffled() }
-    }
+    suspend fun getRandomWalkTracks(limit: Int = 50): List<AudioTrack> =
+        trackDao.getRandomTracks(limit).map { it.toAudioTrack() }
 
     suspend fun searchTracks(query: String): List<AudioTrack> {
         if (query.isBlank()) {
-            val firstPage = trackDao.firstVisibleTracks(60)
-            if (firstPage.isNotEmpty()) return firstPage.map { it.toAudioTrack() }
-            return if (preferences.settingsFlow.first().showDemoTracks) BuiltInDemoTracks.tracks.take(60) else emptyList()
+            return trackDao.firstVisibleTracks(60).map { it.toAudioTrack() }
         }
-        val db = trackDao.searchTracks(query).map { it.toAudioTrack() }
-        if (db.isNotEmpty()) return db
-        return BuiltInDemoTracks.tracks.filter {
-            it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true)
-        }
+        return trackDao.searchTracks(query).map { it.toAudioTrack() }
     }
 
-    suspend fun playableTrack(id: String): AudioTrack? {
-        val stored = trackDao.getTrackById(id)
-        if (stored != null) return stored.takeUnless { it.isOfflineHidden }?.toAudioTrack()
-        val demo = BuiltInDemoTracks.tracks.firstOrNull { it.id == id } ?: return null
-        return demo.takeIf { preferences.settingsFlow.first().showDemoTracks && !trackDao.hasVisibleTracks() }
-    }
+    suspend fun playableTrack(id: String): AudioTrack? =
+        trackDao.getTrackById(id)?.takeUnless { it.isOfflineHidden }?.toAudioTrack()
 
     suspend fun getFoldersForSource(sourceId: String): List<String> =
         trackDao.getFoldersForSource(sourceId)
@@ -215,9 +170,8 @@ class MusicRepository @Inject constructor(
         val settings = preferences.settingsFlow.first()
         if (settings.lastQueueTrackIds.isEmpty()) return null
         val mapById = trackDao.getTracksByIds(settings.lastQueueTrackIds).associateBy { it.id }
-        val demoMap = BuiltInDemoTracks.tracks.associateBy { it.id }
         val restored = settings.lastQueueTrackIds.mapNotNull { id ->
-            mapById[id]?.toAudioTrack() ?: demoMap[id]
+            mapById[id]?.toAudioTrack()
         }
         if (restored.isEmpty()) return null
         val startIdx = restored.indexOfFirst { it.id == settings.lastTrackId }.coerceAtLeast(0)

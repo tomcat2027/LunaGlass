@@ -5,6 +5,7 @@ import android.content.IntentFilter
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -29,7 +30,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
 import com.auramusic.tv.core.audio.engine.AuraPlaybackEngine
@@ -61,8 +65,12 @@ import com.auramusic.tv.feature.settings.SettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 private enum class AppRoute {
@@ -82,6 +90,12 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var telemetry: TelemetryTracker
     @Inject lateinit var updateManager: AppUpdateManager
 
+    // Retained over configuration changes, reset when the process or activity is replaced.
+    class LaunchState : ViewModel() {
+        var recorded = false
+    }
+    private val launchState by viewModels<LaunchState>()
+
     private var usbReceiver: UsbMountReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +108,25 @@ class MainActivity : ComponentActivity() {
 
         val coldStartMs = (SystemClock.elapsedRealtime() - AuraMusicApp.processStartElapsedMs).coerceAtLeast(0L)
         val dm = resources.displayMetrics
-        telemetry.trackAppLaunch(coldStartMs, dm.widthPixels, dm.heightPixels)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                preferences.settingsFlow.first { it.hasCompletedOnboarding && it.telemetryEnabled }
+                if (!launchState.recorded) {
+                    launchState.recorded = true
+                    telemetry.trackAppLaunch(coldStartMs, dm.widthPixels, dm.heightPixels)
+                } else {
+                    telemetry.track("app_active")
+                }
+                // A player left on screen overnight has no new Activity or page view.
+                val zone = ZoneId.of("Asia/Shanghai")
+                while (true) {
+                    val now = ZonedDateTime.now(zone)
+                    val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+                    delay(Duration.between(now, tomorrow).toMillis() + 1000L)
+                    telemetry.track("app_active")
+                }
+            }
+        }
 
         // Silent background update check (delayed 5s so it never competes with cold start)
         lifecycleScope.launch {
@@ -298,7 +330,6 @@ private fun AuraMusicRoot(
                         selectedTab = TopNavTab.LIBRARY
                         currentRoute = AppRoute.MAIN_SHELL
                     },
-                    onPlayDemo = { currentRoute = AppRoute.NOW_PLAYING },
                     onOpenManualSettings = {
                         selectedTab = TopNavTab.SETTINGS
                         currentRoute = AppRoute.MAIN_SHELL
@@ -327,10 +358,6 @@ private fun AuraMusicRoot(
                     }
                 }
 
-                val canContinueListening = activeTrack != null ||
-                    recentTracks.isNotEmpty() ||
-                    settings.lastQueueTrackIds.isNotEmpty()
-
                 AmbientBackground(palette = focusedPalette) {
                     Box(
                         modifier = Modifier
@@ -344,6 +371,8 @@ private fun AuraMusicRoot(
                                 val isMultiSource by libraryViewModel.isMultiSourceMode.collectAsState()
                                 val selectedSourceId by libraryViewModel.selectedSourceId.collectAsState()
                                 val selectedAlbumTracks by libraryViewModel.selectedAlbumTracks.collectAsState()
+                                val canContinueListening = activeTrack != null ||
+                                    (albums.isNotEmpty() && (recentTracks.isNotEmpty() || settings.lastQueueTrackIds.isNotEmpty()))
                                 LibraryHomeScreen(
                                     albums = albums,
                                     sources = sources,
@@ -367,6 +396,7 @@ private fun AuraMusicRoot(
                                         libraryViewModel.closeAlbumDetail()
                                         libraryViewModel.playTrackList(list, idx) { currentRoute = AppRoute.NOW_PLAYING }
                                     },
+                                    onOpenSettings = { selectedTab = TopNavTab.SETTINGS },
                                     onTopCapsuleVisibilityChange = { topCapsuleVisible = it },
                                     contentFocusRequester = libraryContentFocusRequester
                                 )

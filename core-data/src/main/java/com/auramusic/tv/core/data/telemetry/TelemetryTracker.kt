@@ -89,7 +89,7 @@ object TelemetrySanitizer {
  * - Generates a random anonymous installId (UUID) for UV / DAU without collecting hardware IDs.
  * - Strictly strips any PII / media metadata keys before persisting or uploading.
  * - Buffers events in a local JSONL ring buffer (max 500) so offline launches/PVs are never lost.
- * - Silently stays local-only when endpointUrl is blank or user disables telemetry in Settings.
+ * - Skips collection when endpointUrl is blank or user disables telemetry in Settings.
  */
 @Singleton
 class TelemetryTracker @Inject constructor(
@@ -144,7 +144,7 @@ class TelemetryTracker @Inject constructor(
 
     fun track(event: String, props: Map<String, String> = emptyMap()) {
         val cleanName = event.trim().take(64)
-        if (cleanName.isEmpty()) return
+        if (cleanName.isEmpty() || endpointUrl.isBlank()) return
         val cleanProps = TelemetrySanitizer.sanitizeProps(props)
         val now = System.currentTimeMillis()
         scope.launch {
@@ -168,7 +168,7 @@ class TelemetryTracker @Inject constructor(
                     upload?.count ?: 0
                 )
                 writeLinesLocked(updated)
-                updated.size >= AUTO_FLUSH_BATCH_SIZE
+                cleanName == "app_launch" || cleanName == "app_active" || updated.size >= AUTO_FLUSH_BATCH_SIZE
             }
             if (shouldFlush) {
                 flushInternal()

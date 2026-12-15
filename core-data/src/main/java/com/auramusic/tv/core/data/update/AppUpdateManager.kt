@@ -194,7 +194,10 @@ class AppUpdateManager @Inject constructor(
             .build()
     }
 
-    fun configure(versionCode: Int, versionName: String, defaultManifestUrlsRaw: String) {
+    private var testDownload = false
+
+    fun configure(versionCode: Int, versionName: String, defaultManifestUrlsRaw: String, testDevice: Boolean = false) {
+        testDownload = testDevice
         this.currentVersionCode = versionCode
         this.currentVersionName = versionName
         this.defaultManifestUrls = UpdateVerification.splitUrls(defaultManifestUrlsRaw)
@@ -323,6 +326,7 @@ class AppUpdateManager @Inject constructor(
                 val req = Request.Builder()
                     .url(url)
                     .header("User-Agent", "LunaGlass-TV/$currentVersionName")
+                    .apply { if (testDownload) header("X-LunaGlass-Test", "1") }
                     .build()
                 downloadClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")

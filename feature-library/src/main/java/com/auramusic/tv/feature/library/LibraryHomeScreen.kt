@@ -85,6 +85,7 @@ fun LibraryHomeScreen(
     onAlbumClick: (AlbumSummary) -> Unit,
     onCloseAlbumDetail: () -> Unit,
     onPlayAlbumTracks: (List<AudioTrack>, Int) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onTopCapsuleVisibilityChange: (Boolean) -> Unit,
     contentFocusRequester: FocusRequester = remember { FocusRequester() }
 ) {
@@ -128,38 +129,40 @@ fun LibraryHomeScreen(
                 }
                 .focusProperties { canFocus = selectedAlbum == null }
         ) {
-            // Row 1: Adaptive hero row
-            if (canContinueListening) {
-                item(span = { GridItemSpan(3) }) {
-                    HeroStartCard(
-                        title = "继续聆听",
-                        subtitle = "接续上次客厅黑胶队列与断点进度",
-                        gradient = listOf(Color(0xFF284B6E), Color(0xFF152233)),
-                        glowColor = accentColor,
-                        modifier = Modifier.focusRequester(initialFocus),
-                        onClick = onContinueListening
-                    )
-                }
-                item(span = { GridItemSpan(3) }) {
-                    HeroStartCard(
-                        title = "随机漫步",
-                        subtitle = "一键全库无损随机起播",
-                        gradient = listOf(Color(0xFF4F2B56), Color(0xFF1D1528)),
-                        glowColor = accentColor,
-                        onClick = onRandomWalk
-                    )
-                }
-            } else {
-                item(span = { GridItemSpan(6) }) {
-                    HeroStartCard(
-                        title = "随机漫步",
-                        subtitle = "一键全库无损随机起播 · 点击下方专辑可查看全部曲目并点播",
-                        gradient = listOf(Color(0xFF4F2B56), Color(0xFF1D1528)),
-                        glowColor = accentColor,
-                        height = 76.dp,
-                        modifier = Modifier.focusRequester(initialFocus),
-                        onClick = onRandomWalk
-                    )
+            if (albums.isNotEmpty()) {
+                // Row 1: Adaptive hero row
+                if (canContinueListening) {
+                    item(span = { GridItemSpan(3) }) {
+                        HeroStartCard(
+                            title = "继续聆听",
+                            subtitle = "接续上次客厅黑胶队列与断点进度",
+                            gradient = listOf(Color(0xFF284B6E), Color(0xFF152233)),
+                            glowColor = accentColor,
+                            modifier = Modifier.focusRequester(initialFocus),
+                            onClick = onContinueListening
+                        )
+                    }
+                    item(span = { GridItemSpan(3) }) {
+                        HeroStartCard(
+                            title = "随机漫步",
+                            subtitle = "一键全库无损随机起播",
+                            gradient = listOf(Color(0xFF4F2B56), Color(0xFF1D1528)),
+                            glowColor = accentColor,
+                            onClick = onRandomWalk
+                        )
+                    }
+                } else {
+                    item(span = { GridItemSpan(6) }) {
+                        HeroStartCard(
+                            title = "随机漫步",
+                            subtitle = "一键全库无损随机起播 · 点击下方专辑可查看全部曲目并点播",
+                            gradient = listOf(Color(0xFF4F2B56), Color(0xFF1D1528)),
+                            glowColor = accentColor,
+                            height = 76.dp,
+                            modifier = Modifier.focusRequester(initialFocus),
+                            onClick = onRandomWalk
+                        )
+                    }
                 }
             }
 
@@ -188,15 +191,26 @@ fun LibraryHomeScreen(
                 }
             }
 
-            // 6-column Borderless Album Art Gallery Grid
-            items(albums, key = { "${it.album}_${it.artist}" }) { album ->
-                AlbumGalleryCard(
-                    album = album,
-                    showSourceBadge = isMultiSourceMode,
-                    glowColor = accentColor,
-                    onFocused = { onAlbumFocused(album) },
-                    onClick = { onAlbumClick(album) }
-                )
+            if (albums.isEmpty()) {
+                item(span = { GridItemSpan(6) }) {
+                    EmptyLibraryCard(
+                        hasAnySources = sources.isNotEmpty(),
+                        accentColor = accentColor,
+                        buttonFocusRequester = initialFocus,
+                        onOpenSettings = onOpenSettings
+                    )
+                }
+            } else {
+                // 6-column Borderless Album Art Gallery Grid
+                items(albums, key = { "${it.album}_${it.artist}" }) { album ->
+                    AlbumGalleryCard(
+                        album = album,
+                        showSourceBadge = isMultiSourceMode,
+                        glowColor = accentColor,
+                        onFocused = { onAlbumFocused(album) },
+                        onClick = { onAlbumClick(album) }
+                    )
+                }
             }
         }
 
@@ -387,6 +401,63 @@ private fun formatDuration(ms: Long): String {
     if (ms <= 0L) return ""
     val sec = ms / 1000L
     return "%d:%02d".format(sec / 60, sec % 60)
+}
+
+@Composable
+private fun EmptyLibraryCard(
+    hasAnySources: Boolean,
+    accentColor: Color,
+    buttonFocusRequester: FocusRequester,
+    onOpenSettings: () -> Unit
+) {
+    val typography = LocalAuraTypography.current
+    GlassSurface(
+        style = GlassStyle.Drawer,
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 26.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (hasAnySources) "当前暂无可播放曲目" else "曲库暂无音乐",
+                    style = typography.titleLarge
+                )
+                Text(
+                    text = if (hasAnySources) {
+                        "所选音源暂无音频或仍在扫描中，可前往「设置 → 数据源与曲库」刷新或添加新音源"
+                    } else {
+                        "前往「设置 → 数据源与曲库」扫描本地 / U 盘，或用手机扫码添加 SMB / WebDAV / Navidrome"
+                    },
+                    style = typography.subtitle
+                )
+            }
+            Spacer(modifier = Modifier.width(24.dp))
+            Box(
+                modifier = Modifier
+                    .focusRequester(buttonFocusRequester)
+                    .auraSpringFocus(accentColor, focusedScale = 1.05f, cornerRadius = 14.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accentColor.copy(alpha = 0.36f))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = if (hasAnySources) "前往管理音源" else "前往添加音源",
+                    style = typography.listTitle,
+                    color = AuraColors.TextPrimary
+                )
+            }
+        }
+    }
 }
 
 @Composable

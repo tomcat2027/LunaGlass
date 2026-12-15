@@ -41,15 +41,18 @@ class AuraMusicApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         processStartElapsedMs = SystemClock.elapsedRealtime()
+        val testDevice = BuildConfig.TEST_BUILD || Build.HARDWARE in setOf("goldfish", "ranchu") ||
+            Build.PRODUCT.startsWith("sdk") || Build.MODEL.contains("emulator", ignoreCase = true)
         telemetryTracker.configure(
             versionCode = BuildConfig.VERSION_CODE,
             versionName = BuildConfig.VERSION_NAME,
-            endpointUrl = BuildConfig.TELEMETRY_ENDPOINT
+            endpointUrl = if (testDevice) "" else BuildConfig.TELEMETRY_ENDPOINT
         )
         appUpdateManager.configure(
             versionCode = BuildConfig.VERSION_CODE,
             versionName = BuildConfig.VERSION_NAME,
-            defaultManifestUrlsRaw = BuildConfig.UPDATE_MANIFEST_URLS
+            defaultManifestUrlsRaw = BuildConfig.UPDATE_MANIFEST_URLS,
+            testDevice = testDevice
         )
         detectLowSpecTvAndConfigureDefaults()
     }

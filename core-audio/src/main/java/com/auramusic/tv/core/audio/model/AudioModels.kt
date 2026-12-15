@@ -4,7 +4,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class SourceType(val displayName: String) {
-    DEMO("内置试听"),
     LOCAL("本地 / U盘"),
     SMB("SMB"),
     WEBDAV("WebDAV"),

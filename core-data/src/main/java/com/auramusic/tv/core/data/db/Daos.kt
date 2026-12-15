@@ -45,9 +45,6 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isOfflineHidden = 0 ORDER BY album ASC, filePath ASC LIMIT :limit")
     suspend fun firstVisibleTracks(limit: Int): List<TrackEntity>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE isOfflineHidden = 0)")
-    suspend fun hasVisibleTracks(): Boolean
-
     @Query("SELECT * FROM tracks WHERE isOfflineHidden = 0 ORDER BY addedAt DESC")
     fun pagingVisibleTracks(): PagingSource<Int, TrackEntity>
 
@@ -99,9 +96,6 @@ interface TrackDao {
 
     @Query("SELECT COUNT(*) FROM tracks WHERE sourceId = :sourceId AND isOfflineHidden = 0")
     suspend fun countVisibleBySource(sourceId: String): Int
-
-    @Query("SELECT COUNT(*) FROM tracks WHERE sourceType != 'DEMO' AND isOfflineHidden = 0")
-    fun observeExternalTrackCount(): Flow<Int>
 
     @Query("""SELECT * FROM tracks WHERE sourceId = :sourceId AND filePath > :afterPath
         AND tagsEnriched = 0 AND isOfflineHidden = 0 ORDER BY filePath LIMIT :limit""")

@@ -474,16 +474,6 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-
-                                item {
-                                    SettingsToggleRow(
-                                        title = "显示内置无损试听曲",
-                                        subtitle = "接入外部音源后默认自动隐藏，可在此手动重新开启",
-                                        checked = settings.showDemoTracks,
-                                        accentColor = accentColor,
-                                        onToggle = viewModel::toggleShowDemoTracks
-                                    )
-                                }
                             }
                         }
 
@@ -647,7 +637,7 @@ fun SettingsScreen(
                                 item {
                                     SettingsToggleRow(
                                         title = "匿名使用统计（不含曲目与隐私）",
-                                        subtitle = "仅记录匿名启动、页面访问与格式兼容性，绝不上报歌名、歌手或服务器地址",
+                                        subtitle = "用随机安装标识统计激活、启动、日活、留存、页面访问与兼容性，不含曲目或服务器地址",
                                         checked = settings.telemetryEnabled,
                                         accentColor = accentColor,
                                         onToggle = viewModel::toggleTelemetry

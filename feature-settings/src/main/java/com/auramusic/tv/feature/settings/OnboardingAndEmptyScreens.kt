@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
@@ -93,7 +92,6 @@ internal fun requiredAudioReadPermission(): String =
 @Composable
 fun OnboardingHubScreen(
     onOpenLibrary: () -> Unit,
-    onPlayDemo: () -> Unit,
     onOpenManualSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -371,7 +369,7 @@ fun OnboardingHubScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "使用遥控器直接扫描或播放",
+                                text = "使用遥控器直接扫描或添加音源",
                                 style = typography.subtitle.copy(
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
@@ -389,11 +387,6 @@ fun OnboardingHubScreen(
                                 label = "扫描本地与 U 盘",
                                 modifier = Modifier.focusRequester(scanFocus),
                                 onClick = startLocalScanWithPermission
-                            )
-                            QuickActionRow(
-                                icon = Icons.Rounded.MusicNote,
-                                label = "播放内置试听曲",
-                                onClick = { viewModel.completeOnboardingAndPlayDemo(onPlayDemo) }
                             )
                             QuickActionRow(
                                 icon = Icons.Rounded.CreateNewFolder,

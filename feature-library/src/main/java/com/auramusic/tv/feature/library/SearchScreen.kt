@@ -217,7 +217,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = if (query.isBlank()) {
-                            "快捷选歌（共 $totalLibraryCount 首，支持拼音首字母如 ZJL / 英文词首如 GV）"
+                            "快捷选歌（共 $totalLibraryCount 首，支持拼音首字母如 ZJL / 英文词首）"
                         } else {
                             "搜索「$query」· 找到 ${results.size} 首"
                         },
@@ -240,8 +240,13 @@ fun SearchScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("没有找到匹配「$query」的曲目", style = typography.titleLarge)
-                            Text("可尝试输入拼音首字母（如 QT / ZJL）或扫码用手机全键盘搜索", style = typography.subtitle)
+                            if (query.isBlank()) {
+                                Text("曲库暂无可搜索曲目", style = typography.titleLarge)
+                                Text("请先前往「设置 → 数据源与曲库」扫描本地 / U 盘或添加网络音源", style = typography.subtitle)
+                            } else {
+                                Text("没有找到匹配「$query」的曲目", style = typography.titleLarge)
+                                Text("可尝试输入拼音首字母（如 QT / ZJL）或扫码用手机全键盘搜索", style = typography.subtitle)
+                            }
                         }
                     }
                 } else {

@@ -9,7 +9,6 @@ import com.auramusic.tv.core.audio.model.AcousticPreset
 import com.auramusic.tv.core.audio.model.SourceType
 import com.auramusic.tv.core.data.cache.CoverCacheManager
 import com.auramusic.tv.core.data.db.SourceEntity
-import com.auramusic.tv.core.data.demo.BuiltInDemoTracks
 import com.auramusic.tv.core.data.prefs.AppPreferences
 import com.auramusic.tv.core.data.prefs.UserSettings
 import com.auramusic.tv.core.data.repository.MusicRepository
@@ -129,14 +128,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun completeOnboardingAndPlayDemo(onOpenPlayer: () -> Unit) {
-        viewModelScope.launch {
-            preferences.setOnboardingCompleted(true)
-            playbackEngine.setQueueAndPlay(BuiltInDemoTracks.tracks, 0)
-            onOpenPlayer()
-        }
-    }
-
     fun completeOnboardingToConnect(onOpenEmptyHub: () -> Unit) {
         viewModelScope.launch {
             preferences.setOnboardingCompleted(true)
@@ -209,10 +200,6 @@ class SettingsViewModel @Inject constructor(
             else -> 12
         }
         viewModelScope.launch { preferences.setImmersiveTimeoutSec(next) }
-    }
-
-    fun toggleShowDemoTracks() {
-        viewModelScope.launch { preferences.setShowDemoTracks(!settings.value.showDemoTracks) }
     }
 
 

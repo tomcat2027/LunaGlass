@@ -36,8 +36,8 @@ android {
         applicationId = "com.lunaglass.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 115
-        versionName = "1.1.5-4k"
+        versionCode = 116
+        versionName = "1.1.6-4k"
 
         val updateUrls = configProp("updateManifestUrls", "lunaglass.updateManifestUrls",
             "LUNAGLASS_UPDATE_MANIFEST_URLS", "https://mymusic.enlibb.cn/latest.json")
@@ -72,6 +72,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("boolean", "TEST_BUILD", (!hasFormalReleaseKeystore).toString())
             isMinifyEnabled = true
             isShrinkResources = true
             // Use formal release keystore when keystore.properties / env vars are configured;
@@ -87,6 +88,7 @@ android {
             )
         }
         debug {
+            buildConfigField("boolean", "TEST_BUILD", "true")
             applicationIdSuffix = ".debug"
         }
     }

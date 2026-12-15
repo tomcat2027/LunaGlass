@@ -77,7 +77,7 @@ class LibrarySyncManager @Inject constructor(
                     if (dir.exists() && dir.isDirectory) Result.success("本地目录可用") else Result.failure(IllegalStateException("目录不存在"))
                 }
             }
-            else -> Result.success("内置试听曲库可用")
+            null -> Result.failure(IllegalArgumentException("不支持的音源类型: ${normalized.type}"))
         }
     }
 
@@ -117,7 +117,6 @@ class LibrarySyncManager @Inject constructor(
                 SourceType.SUBSONIC -> subsonicClient.syncLibrary(source, ::report)
                 SourceType.SMB -> smbScanner.scan(source, ::report)
                 SourceType.WEBDAV -> webDavScanner.scanStageOneDirectoryTree(source, ::report)
-                SourceType.DEMO -> emptyList()
             }
 
             persisting = true
