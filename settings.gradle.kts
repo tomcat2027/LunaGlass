@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AuraMusicTV"
+rootProject.name = "LunaGlass"
 
 include(":app")
 include(":core-design")
