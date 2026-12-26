@@ -132,4 +132,17 @@ class LrcParserTest {
         // -1500ms offset pulls playback 4.5s back to the first line
         assertEquals(0, LrcParser.findActiveIndex(lines, positionMs = 4_500L, userOffsetMs = -1_500L))
     }
+
+    @Test
+    fun `handles negative offset clamping, colon fractions, crlf, bom and unsorted tags`() {
+        val raw = "\uFEFF[offset:-5000]\r\n[00:10:50]Later\r\n[00:02.00]Clamped\r\n[00:06.00]   \r\n"
+
+        val lines = LrcParser.parse(raw)
+
+        assertEquals(2, lines.size)
+        assertEquals(0L, lines[0].timestampMs)
+        assertEquals("Clamped", lines[0].text)
+        assertEquals(5_500L, lines[1].timestampMs)
+        assertEquals("Later", lines[1].text)
+    }
 }

@@ -14,6 +14,7 @@ import com.auramusic.tv.core.data.cache.CoverCacheManager
 import com.auramusic.tv.core.data.db.SourceEntity
 import com.auramusic.tv.core.data.db.TrackEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -276,6 +277,8 @@ class LocalScanner @Inject constructor(
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Throwable) {
             // Fallback gracefully to filename-derived metadata
         } finally {

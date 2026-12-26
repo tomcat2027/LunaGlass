@@ -25,4 +25,20 @@ class WebDavRangeTest {
     fun truncatedResponse() {
         prepareWebDavRange(byteArrayOf(1).inputStream(), 2, -1, 1)
     }
+
+    @Test(expected = IOException::class)
+    fun rejectsNegativeSkipOffset() {
+        prepareWebDavRange(byteArrayOf(0, 1, 2).inputStream(), -1, 3, 2)
+    }
+
+    @Test(expected = IOException::class)
+    fun rejectsSkipBeyondLength() {
+        prepareWebDavRange(byteArrayOf(0, 1, 2).inputStream(), 4, 3, 2)
+    }
+
+    @Test
+    fun skipAtExactEndReturnsZeroRemaining() {
+        val stream = byteArrayOf(0, 1, 2).inputStream()
+        assertEquals(0L, prepareWebDavRange(stream, 3, 3, 10))
+    }
 }

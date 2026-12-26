@@ -76,6 +76,7 @@ object TelemetrySanitizer {
     }
 
     fun trimRingBuffer(lines: List<String>, maxEvents: Int): List<String> {
+        if (maxEvents <= 0) return emptyList()
         if (lines.size <= maxEvents) return lines
         return lines.takeLast(maxEvents)
     }

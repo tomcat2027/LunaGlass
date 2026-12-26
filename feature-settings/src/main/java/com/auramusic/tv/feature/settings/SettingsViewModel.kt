@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -47,11 +48,15 @@ class SettingsViewModel @Inject constructor(
     private val telemetry: TelemetryTracker
 ) : ViewModel() {
 
+    /** Test seam: local JVM tests replace scope with an injected scope. */
+    internal var testScope: CoroutineScope? = null
+    private val scope: CoroutineScope get() = testScope ?: viewModelScope
+
     val settings: StateFlow<UserSettings> = preferences.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserSettings())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), UserSettings())
 
     val sources: StateFlow<List<SourceEntity>> = repository.sourcesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val scanProgress: StateFlow<ScanProgress> = repository.syncManager.scanProgress
     val pairingUrl: StateFlow<String> = webServer.pairingUrl
@@ -91,7 +96,7 @@ class SettingsViewModel @Inject constructor(
             _manualAddStatus.value = "请先填写服务器地址（如 192.168.5.145:14533）"
             return
         }
-        viewModelScope.launch {
+        scope.launch {
             _isTestingSource.value = true
             _manualAddStatus.value = "正在校验连接..."
             val entity = SourceEntity(
@@ -122,21 +127,21 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun refreshCacheSize() {
-        viewModelScope.launch {
+        scope.launch {
             val bytes = coverCacheManager.getCacheSizeBytes()
             _cacheSizeMb.value = bytes / (1024f * 1024f)
         }
     }
 
     fun completeOnboardingToConnect(onOpenEmptyHub: () -> Unit) {
-        viewModelScope.launch {
+        scope.launch {
             preferences.setOnboardingCompleted(true)
             onOpenEmptyHub()
         }
     }
 
     fun scanLocalAndUsb(onStarted: () -> Unit = {}) {
-        viewModelScope.launch {
+        scope.launch {
             preferences.setOnboardingCompleted(true)
             val localSource = SourceEntity(
                 id = "local_music_default",
@@ -154,7 +159,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun deleteSource(sourceId: String) {
-        viewModelScope.launch {
+        scope.launch {
             repository.deleteSource(sourceId)
         }
     }
@@ -165,65 +170,61 @@ class SettingsViewModel @Inject constructor(
 
     fun lockAcousticPreset(preset: AcousticPreset) {
         playbackEngine.setAcousticPreset(preset)
-        viewModelScope.launch { preferences.setAcousticPreset(preset) }
+        scope.launch { preferences.setAcousticPreset(preset) }
     }
 
     fun toggleReplayGain() {
         val next = !settings.value.replayGainEnabled
         playbackEngine.setReplayGainEnabled(next)
-        viewModelScope.launch { preferences.setReplayGainEnabled(next) }
+        scope.launch { preferences.setReplayGainEnabled(next) }
     }
 
 
     fun toggleGapless() {
         val next = !settings.value.gaplessEnabled
         playbackEngine.setGaplessEnabled(next)
-        viewModelScope.launch { preferences.setGaplessEnabled(next) }
+        scope.launch { preferences.setGaplessEnabled(next) }
     }
 
     fun togglePerformanceMode() {
         val next = !settings.value.performanceMode
         playbackEngine.setBeatGlowEnabled(!next && settings.value.beatGlowEnabled)
-        viewModelScope.launch { preferences.setPerformanceMode(next) }
+        scope.launch { preferences.setPerformanceMode(next) }
     }
 
     fun toggleBeatGlow() {
         val next = !settings.value.beatGlowEnabled
         playbackEngine.setBeatGlowEnabled(next && !settings.value.performanceMode)
-        viewModelScope.launch { preferences.setBeatGlowEnabled(next) }
+        scope.launch { preferences.setBeatGlowEnabled(next) }
     }
 
     fun cycleImmersiveTimeout() {
-        val next = when (settings.value.immersiveTimeoutSec) {
-            12 -> 15
-            15 -> 30
-            else -> 12
-        }
-        viewModelScope.launch { preferences.setImmersiveTimeoutSec(next) }
+        val next = nextImmersiveTimeoutSec(settings.value.immersiveTimeoutSec)
+        scope.launch { preferences.setImmersiveTimeoutSec(next) }
     }
 
 
     fun clearCoverCache() {
-        viewModelScope.launch {
+        scope.launch {
             coverCacheManager.clearAllCache()
             refreshCacheSize()
         }
     }
 
     fun resetPairingCode() {
-        viewModelScope.launch {
+        scope.launch {
             webServer.resetPairingToken()
         }
     }
 
     fun checkForUpdate() {
-        viewModelScope.launch {
+        scope.launch {
             updateManager.checkForUpdate(silent = false)
         }
     }
 
     fun downloadAndInstallUpdate(manifest: UpdateManifest) {
-        viewModelScope.launch {
+        scope.launch {
             updateManager.downloadAndInstall(manifest)
         }
     }
@@ -238,14 +239,21 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleTelemetry() {
         val next = !settings.value.telemetryEnabled
-        viewModelScope.launch {
+        scope.launch {
             telemetry.setEnabled(next)
         }
     }
 
     fun setCustomUpdateManifestUrl(url: String) {
-        viewModelScope.launch {
+        scope.launch {
             preferences.setCustomUpdateManifestUrl(url)
         }
     }
+}
+
+/** 12s → 15s → 30s → 12s; any unexpected value falls back to 12s. */
+internal fun nextImmersiveTimeoutSec(current: Int): Int = when (current) {
+    12 -> 15
+    15 -> 30
+    else -> 12
 }

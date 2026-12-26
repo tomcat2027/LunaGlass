@@ -59,6 +59,14 @@ class LibrarySyncManager @Inject constructor(
     private val _tagEnrichmentProgress = MutableStateFlow(TagEnrichmentProgress())
     val tagEnrichmentProgress: StateFlow<TagEnrichmentProgress> = _tagEnrichmentProgress.asStateFlow()
 
+    /**
+     * Test seam: local JVM tests cannot build a Room database, so they replace this runner with
+     * an inline implementation. Production uses Room's real transaction wrapper.
+     */
+    internal var transactionRunner: SyncTransactionRunner = object : SyncTransactionRunner {
+        override suspend fun <R> run(block: suspend () -> R): R = database.withTransaction(block)
+    }
+
     private val enrichmentMutex = Mutex()
     private val scanning = ConcurrentHashMap.newKeySet<SourceEntity>()
     private val enriching = ConcurrentHashMap.newKeySet<String>()
@@ -120,9 +128,11 @@ class LibrarySyncManager @Inject constructor(
             }
 
             persisting = true
-            val visibleCount = database.withTransaction {
+            val visibleCount = transactionRunner.run {
                 // Deletion, offline events and later configuration changes supersede a slow scan.
-                if (sourceDao.getSourceById(source.id) != source) return@withTransaction null
+                // Sync statistics (trackCount/lastSyncedAt) are written by scans themselves and
+                // must not make a rescan with a slightly stale SourceEntity snapshot look stale.
+                if (sourceDao.getSourceById(source.id)?.matchesScanTarget(source) != true) return@run null
                 if (tracks.isNotEmpty()) {
                     trackDao.setSourceOfflineHidden(source.id, hidden = false)
                     for (batch in tracks.asSequence().chunked(400)) {
@@ -162,8 +172,8 @@ class LibrarySyncManager @Inject constructor(
             // A disk error must not hide the previous library or cause a second failing write.
             if (!persisting) {
                 try {
-                    database.withTransaction {
-                        if (sourceDao.getSourceById(source.id) == source) {
+                    transactionRunner.run {
+                        if (sourceDao.getSourceById(source.id)?.matchesScanTarget(source) == true) {
                             sourceDao.setOnlineStatus(source.id, isOnline = false)
                             trackDao.setSourceOfflineHidden(source.id, hidden = true)
                         }
@@ -180,6 +190,16 @@ class LibrarySyncManager @Inject constructor(
                 sourceName = source.name,
                 lastError = t.message ?: "曲库同步失败，请检查音源或存储空间"
             )
+        } finally {
+            // External cancellation skips the catch branches that write a terminal state. Never
+            // leave the UI stuck on "scanning"; successful/failed scans already set isScanning=false.
+            val current = _scanProgress.value
+            if (current.isScanning && current.sourceId == source.id) {
+                _scanProgress.value = current.copy(
+                    isScanning = false,
+                    lastError = current.lastError ?: "扫描已取消"
+                )
+            }
         }
     }
 
@@ -216,7 +236,7 @@ class LibrarySyncManager @Inject constructor(
                 val updates = mutableListOf<TrackEntity>()
                 webDavScanner.enrichPendingTracks(source, pending) { updates.add(it) }
                 if (updates.isNotEmpty()) {
-                    total += database.withTransaction {
+                    total += transactionRunner.run {
                         updates.sumOf { t ->
                             trackDao.updateTags(t.id, t.filePath, t.title, t.artist, t.album,
                                 t.durationMs, t.bitDepth, t.sampleRateHz)
@@ -238,20 +258,24 @@ class LibrarySyncManager @Inject constructor(
      * background enrichment for that source.
      */
     suspend fun enrichOnPlayback(trackId: String) {
-        runCatching {
-            val track = trackDao.getTrackById(trackId) ?: return@runCatching
-            if (track.sourceType != SourceType.WEBDAV.name || track.tagsEnriched) return@runCatching
-            val source = sourceDao.getSourceById(track.sourceId) ?: return@runCatching
+        try {
+            val track = trackDao.getTrackById(trackId) ?: return
+            if (track.sourceType != SourceType.WEBDAV.name || track.tagsEnriched) return
+            val source = sourceDao.getSourceById(track.sourceId) ?: return
             triggerLazyTagEnrichment(source)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Best-effort playback hook; ignore transient DB errors.
         }
     }
 
-    suspend fun markSourceOffline(sourceId: String) = database.withTransaction {
+    suspend fun markSourceOffline(sourceId: String) = transactionRunner.run {
         sourceDao.setOnlineStatus(sourceId, isOnline = false)
         trackDao.setSourceOfflineHidden(sourceId, hidden = true)
     }
 
-    suspend fun markSourceOnline(sourceId: String) = database.withTransaction {
+    suspend fun markSourceOnline(sourceId: String) = transactionRunner.run {
         sourceDao.setOnlineStatus(sourceId, isOnline = true)
         trackDao.setSourceOfflineHidden(sourceId, hidden = false)
     }
@@ -265,3 +289,25 @@ internal fun TrackEntity.mergeScan(previous: TrackEntity?): TrackEntity {
         addedAt = previous.addedAt
     )
 }
+
+/** Executes a block atomically; the default implementation delegates to Room's withTransaction. */
+internal interface SyncTransactionRunner {
+    suspend fun <R> run(block: suspend () -> R): R
+}
+
+/**
+ * Whether [other] still describes the same scan target (user configuration + online state).
+ * Transient sync statistics written after a scan are intentionally ignored so a rescan triggered
+ * with a snapshot captured before the previous scan completed is not discarded.
+ */
+internal fun SourceEntity.matchesScanTarget(other: SourceEntity): Boolean =
+    id == other.id &&
+        name == other.name &&
+        type == other.type &&
+        host == other.host &&
+        port == other.port &&
+        shareOrRootPath == other.shareOrRootPath &&
+        username == other.username &&
+        password == other.password &&
+        domain == other.domain &&
+        isOnline == other.isOnline

@@ -36,6 +36,8 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +75,13 @@ class AuraWebServer @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    /** Test seam: local JVM tests replace the Main dispatcher used to apply remote commands. */
+    internal var mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+
+    /** Test seams for pairing-token persistence (backed by DataStore in production). */
+    internal var tokenEnsurer: suspend () -> String = { preferences.ensurePairingToken() }
+    internal var tokenRegenerator: suspend () -> String = { preferences.regeneratePairingToken() }
+
     private var lifecycle: Job? = null
     private var server: EmbeddedServer<*, *>? = null
     private val wsSessions = Collections.synchronizedSet(mutableSetOf<WebSocketSession>())
@@ -109,19 +118,23 @@ class AuraWebServer @Inject constructor(
 
     fun start() = scheduleLifecycle {
         if (server == null) {
-            activeToken = preferences.ensurePairingToken()
+            activeToken = tokenEnsurer()
             startKtorEngine()
         }
     }
 
     suspend fun resetPairingToken(): String {
-        activeToken = preferences.regeneratePairingToken()
+        activeToken = tokenRegenerator()
         refreshPairingUrl()
         // Close existing WebSocket sessions so revoked clients must re-scan
         val snapshot = synchronized(wsSessions) { wsSessions.toList() }
         snapshot.forEach { session ->
-            runCatching {
+            try {
                 session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Pairing token reset"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Ignore per-session close failures so remaining sessions still close.
             }
         }
         return _pairingUrl.value
@@ -135,7 +148,7 @@ class AuraWebServer @Inject constructor(
     }
 
     private fun startKtorEngine() {
-        val selectedPort = (DEFAULT_PORT..DEFAULT_PORT + PORT_FALLBACK_RANGE).firstOrNull(::isPortAvailable)
+        val selectedPort = selectAvailablePort(DEFAULT_PORT, PORT_FALLBACK_RANGE, ::isPortAvailable)
         if (selectedPort == null) {
             Log.w(TAG, "No free port in ${DEFAULT_PORT}..${DEFAULT_PORT + PORT_FALLBACK_RANGE}; phone remote stays offline")
             return
@@ -278,9 +291,9 @@ class AuraWebServer @Inject constructor(
         }
     }
 
-    private suspend fun handleWsCommand(rawText: String) {
-        val cmd = runCatching { json.decodeFromString<WsCommand>(rawText) }.getOrNull() ?: return
-        withContext(Dispatchers.Main.immediate) {
+    internal suspend fun handleWsCommand(rawText: String) {
+        val cmd = parseWsCommand(json, rawText) ?: return
+        withContext(mainDispatcher) {
             when (cmd.action) {
                 "toggle" -> playbackEngine.togglePlayPause()
                 "next" -> playbackEngine.next()
@@ -304,8 +317,10 @@ class AuraWebServer @Inject constructor(
                 "queueRemove" -> cmd.queueIndex?.let { playbackEngine.removeFromQueue(it) }
                 "queueSkip" -> cmd.queueIndex?.let { playbackEngine.skipToQueueIndex(it) }
                 "savePlaylist" -> {
-                    val name = cmd.playlistName?.takeIf { it.isNotBlank() } ?: "手机遥控歌单"
-                    repository.saveQueueAsPlaylist(name, playbackEngine.playbackState.value.queue)
+                    val queue = playbackEngine.playbackState.value.queue
+                    if (queue.isEmpty()) return@withContext
+                    val name = cmd.playlistName?.trim()?.takeIf { it.isNotEmpty() } ?: "手机遥控歌单"
+                    repository.saveQueueAsPlaylist(name, queue)
                 }
             }
         }
@@ -327,7 +342,7 @@ class AuraWebServer @Inject constructor(
     }.getOrDefault(false)
 
     private suspend fun serveAsset(call: ApplicationCall, relativePath: String) {
-        val safePath = relativePath.replace("..", "").trimStart('/')
+        val safePath = sanitizeAssetPath(relativePath)
         val bytes = runCatching {
             context.assets.open("web/$safePath").use { it.readBytes() }
         }.getOrNull()
@@ -348,18 +363,6 @@ class AuraWebServer @Inject constructor(
         call.respondBytes(bytes, contentType)
     }
 
-    private fun SourceFormRequest.toEntity(): SourceEntity = SourceEntity(
-        id = id,
-        name = name.ifBlank { "$type 音源" },
-        type = type.uppercase(),
-        host = host.trim(),
-        port = port,
-        shareOrRootPath = shareOrRootPath.trim(),
-        username = username.trim(),
-        password = password,
-        domain = domain.trim()
-    )
-
     fun stop() = scheduleLifecycle {
         val engine = server
         server = null
@@ -371,4 +374,38 @@ class AuraWebServer @Inject constructor(
         private const val PORT_FALLBACK_RANGE = 4
         const val DEFAULT_PORT = 8765
     }
+}
+
+/** Parses one WebSocket command frame; malformed JSON or wrong field types are ignored. */
+internal fun parseWsCommand(json: Json, rawText: String): WsCommand? =
+    runCatching { json.decodeFromString<WsCommand>(rawText) }.getOrNull()
+
+/** Picks the first free port in the inclusive `[startPort, startPort + range]` window. */
+internal fun selectAvailablePort(startPort: Int, range: Int, isAvailable: (Int) -> Boolean): Int? =
+    (startPort..startPort + range).firstOrNull(isAvailable)
+
+/**
+ * Normalizes an asset-relative path into safe segments. Traversal segments are dropped rather
+ * than resolved, so the result always stays inside the `web/` asset root. Unlike a naive
+ * `replace("..", "")`, legitimate file names such as `app..js` are preserved.
+ */
+internal fun sanitizeAssetPath(relativePath: String): String =
+    relativePath.replace('\\', '/')
+        .split('/')
+        .filter { it.isNotEmpty() && it != "." && it != ".." }
+        .joinToString("/")
+
+internal fun SourceFormRequest.toEntity(): SourceEntity {
+    val normalizedType = type.trim().uppercase()
+    return SourceEntity(
+        id = id,
+        name = name.ifBlank { "$normalizedType 音源" },
+        type = normalizedType,
+        host = host.trim(),
+        port = port,
+        shareOrRootPath = shareOrRootPath.trim(),
+        username = username.trim(),
+        password = password,
+        domain = domain.trim()
+    )
 }

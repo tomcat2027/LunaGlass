@@ -42,11 +42,12 @@ class SmbDataSource(
     private val credentialProvider: NetworkCredentialProvider
 ) : BaseDataSource(/* isNetwork = */ true) {
 
-    private var smbClient: SMBClient? = null
-    private var connection: Connection? = null
-    private var session: Session? = null
-    private var diskShare: DiskShare? = null
-    private var smbFile: SmbFile? = null
+    /**
+     * Test seam: local JVM tests substitute a fake SMB layer. Production always uses [SmbJFileOpener].
+     */
+    internal var fileOpener: SmbFileOpener = SmbJFileOpener
+
+    private var openedFile: SmbFileHandle? = null
 
     private var currentUri: Uri? = null
     private var fileOffset: Long = 0L
@@ -69,37 +70,8 @@ class SmbDataSource(
         val smbRelativePath = pathSegments.drop(1).joinToString("\\")
 
         try {
-            val client = SMBClient().also { smbClient = it }
-            val conn = if (creds.port != null) {
-                client.connect(creds.host, creds.port)
-            } else {
-                client.connect(creds.host)
-            }
-            connection = conn
-
-            val auth = if (creds.username.isBlank()) {
-                AuthenticationContext.guest()
-            } else {
-                AuthenticationContext(creds.username, creds.password.toCharArray(), creds.domain)
-            }
-            val sess = conn.authenticate(auth)
-            session = sess
-
-            val share = sess.connectShare(shareName) as? DiskShare
-                ?: throw IOException("SMB share '$shareName' is not a DiskShare")
-            diskShare = share
-
-            val file = share.openFile(
-                smbRelativePath,
-                EnumSet.of(AccessMask.GENERIC_READ),
-                null,
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OPEN,
-                null
-            )
-            smbFile = file
-
-            val fileSize = file.fileInformation.standardInformation.endOfFile
+            val handle = fileOpener.open(creds, shareName, smbRelativePath).also { openedFile = it }
+            val fileSize = handle.size
             if (dataSpec.position > fileSize) {
                 throw IOException("Seek position ${dataSpec.position} exceeds SMB file size $fileSize")
             }
@@ -124,9 +96,17 @@ class SmbDataSource(
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
 
-        val file = smbFile ?: throw IOException("SMB file not opened")
+        val file = openedFile ?: throw IOException("SMB file not opened")
         val toRead = minOf(length.toLong(), bytesRemaining).toInt()
-        val bytesRead = file.read(buffer, fileOffset, offset, toRead)
+        val bytesRead = try {
+            file.read(buffer, fileOffset, offset, toRead)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            // SMBJ surfaces transport/protocol failures as unchecked SMBRuntimeException. The
+            // DataSource contract (and Media3's retry/fallback handling) requires IOException.
+            throw IOException("SMB read failed at offset $fileOffset", e)
+        }
         if (bytesRead <= 0) return C.RESULT_END_OF_INPUT
 
         fileOffset += bytesRead
@@ -138,19 +118,87 @@ class SmbDataSource(
     override fun getUri(): Uri? = currentUri
 
     override fun close() {
-        runCatching { smbFile?.close() }
-        runCatching { diskShare?.close() }
-        runCatching { session?.close() }
-        runCatching { connection?.close() }
-        runCatching { smbClient?.close() }
-        smbClient = null
-        smbFile = null
-        diskShare = null
-        session = null
-        connection = null
+        val file = openedFile
+        openedFile = null
+        runCatching { file?.close() }
         if (opened) {
             opened = false
             transferEnded()
+        }
+    }
+}
+
+/** Handle over one opened SMB file; abstracted so [SmbDataSource] can be unit-tested on the JVM. */
+internal interface SmbFileHandle {
+    val size: Long
+    fun read(buffer: ByteArray, fileOffset: Long, offset: Int, length: Int): Int
+    fun close()
+}
+
+internal fun interface SmbFileOpener {
+    fun open(credentials: NetworkCredentials, shareName: String, relativePath: String): SmbFileHandle
+}
+
+private object SmbJFileOpener : SmbFileOpener {
+    override fun open(
+        credentials: NetworkCredentials,
+        shareName: String,
+        relativePath: String
+    ): SmbFileHandle {
+        val client = SMBClient()
+        var connection: Connection? = null
+        var session: Session? = null
+        var share: DiskShare? = null
+        var file: SmbFile? = null
+        try {
+            val conn = if (credentials.port != null) {
+                client.connect(credentials.host, credentials.port)
+            } else {
+                client.connect(credentials.host)
+            }
+            connection = conn
+
+            val auth = if (credentials.username.isBlank()) {
+                AuthenticationContext.guest()
+            } else {
+                AuthenticationContext(credentials.username, credentials.password.toCharArray(), credentials.domain)
+            }
+            val sess = conn.authenticate(auth)
+            session = sess
+
+            val diskShare = sess.connectShare(shareName) as? DiskShare
+                ?: throw IOException("SMB share '$shareName' is not a DiskShare")
+            share = diskShare
+
+            val smbFile = diskShare.openFile(
+                relativePath,
+                EnumSet.of(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null
+            )
+            file = smbFile
+            val fileSize = smbFile.fileInformation.standardInformation.endOfFile
+            return object : SmbFileHandle {
+                override val size: Long = fileSize
+                override fun read(buffer: ByteArray, fileOffset: Long, offset: Int, length: Int): Int =
+                    smbFile.read(buffer, fileOffset, offset, length)
+                override fun close() {
+                    runCatching { smbFile.close() }
+                    runCatching { diskShare.close() }
+                    runCatching { sess.close() }
+                    runCatching { conn.close() }
+                    runCatching { client.close() }
+                }
+            }
+        } catch (e: Exception) {
+            runCatching { file?.close() }
+            runCatching { share?.close() }
+            runCatching { session?.close() }
+            runCatching { connection?.close() }
+            runCatching { client.close() }
+            throw e
         }
     }
 }

@@ -11,6 +11,7 @@ import com.auramusic.tv.core.data.db.PlaylistEntity
 import com.auramusic.tv.core.data.db.SourceEntity
 import com.auramusic.tv.core.data.repository.MusicRepository
 import com.auramusic.tv.core.data.search.searchLibrary
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.mapLatest
@@ -45,22 +46,26 @@ class LibraryViewModel @Inject constructor(
     private val playbackEngine: AuraPlaybackEngine
 ) : ViewModel() {
 
+    /** Test seam: local JVM tests replace scope with an injected scope. */
+    internal var testScope: CoroutineScope? = null
+    private val scope: CoroutineScope get() = testScope ?: viewModelScope
+
     val sources: StateFlow<List<SourceEntity>> = repository.sourcesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Single-Source Adaptive Subtraction: hides source filter pills & source tags when <= 1 source. */
     val isMultiSourceMode: StateFlow<Boolean> = repository.isMultiSourceMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _selectedSourceId = MutableStateFlow<String?>(null)
     val selectedSourceId: StateFlow<String?> = _selectedSourceId.asStateFlow()
 
     val albums: StateFlow<List<AlbumSummary>> = _selectedSourceId
         .flatMapLatest { srcId -> repository.observeAlbums(srcId) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allPlayableTracks: StateFlow<List<AudioTrack>> = repository.allPlayableTracksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -70,16 +75,16 @@ class LibraryViewModel @Inject constructor(
         _searchQuery
     ) { tracks, query -> tracks to query }.mapLatest { (tracks, query) ->
         withContext(Dispatchers.Default) { searchLibrary(tracks, query) { ensureActive() } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val recentTracks: StateFlow<List<AudioTrack>> = repository.recentTracksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val favoriteTracks: StateFlow<List<AudioTrack>> = repository.favoriteTracksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val playlists: StateFlow<List<PlaylistEntity>> = repository.playlistsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _focusedPalette = MutableStateFlow(AmbientPalette())
     val focusedPalette: StateFlow<AmbientPalette> = _focusedPalette.asStateFlow()
@@ -93,9 +98,8 @@ class LibraryViewModel @Inject constructor(
     val selectedAlbumTracks: StateFlow<List<AudioTrack>> = _selectedAlbumTracks.asStateFlow()
 
     fun appendSearchChar(ch: String) {
-        if (_searchQuery.value.length < 24) {
-            _searchQuery.value += ch
-        }
+        if (ch.isEmpty() || _searchQuery.value.length >= MAX_SEARCH_LENGTH) return
+        _searchQuery.value = (_searchQuery.value + ch).take(MAX_SEARCH_LENGTH)
     }
 
     fun backspaceSearch() {
@@ -116,7 +120,7 @@ class LibraryViewModel @Inject constructor(
     /** Debounced ambient color shift (160ms) so fast D-pad surfing stays locked at 60fps. */
     fun onAlbumFocused(album: AlbumSummary) {
         paletteDebounceJob?.cancel()
-        paletteDebounceJob = viewModelScope.launch {
+        paletteDebounceJob = scope.launch {
             delay(160L)
             val hash = (album.album.hashCode() * 31 + album.artist.hashCode())
             val huePrimary = ((hash and 0xFF) / 255f) * 360f
@@ -135,7 +139,7 @@ class LibraryViewModel @Inject constructor(
         albumJob?.cancel()
         _selectedAlbumTracks.value = emptyList()
         _selectedAlbum.value = album
-        albumJob = viewModelScope.launch {
+        albumJob = scope.launch {
             _selectedAlbumTracks.value = repository.getAlbumTracks(album.album)
         }
     }
@@ -147,7 +151,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun continueListening(onOpenPlayer: () -> Unit) {
-        viewModelScope.launch {
+        scope.launch {
             if (playbackEngine.playbackState.value.currentTrack != null) {
                 playbackEngine.play()
                 onOpenPlayer()
@@ -165,7 +169,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun randomWalk(onOpenPlayer: () -> Unit) {
-        viewModelScope.launch {
+        scope.launch {
             val tracks = repository.getRandomWalkTracks(50)
             if (tracks.isNotEmpty()) {
                 playbackEngine.setQueueAndPlay(tracks, 0)
@@ -181,7 +185,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun playPlaylist(playlistId: String, onOpenPlayer: () -> Unit) {
-        viewModelScope.launch {
+        scope.launch {
             val tracks = repository.getPlaylistTracks(playlistId)
             if (tracks.isNotEmpty()) {
                 playbackEngine.setQueueAndPlay(tracks, 0)
@@ -191,8 +195,10 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun deletePlaylist(playlistId: String) {
-        viewModelScope.launch {
+        scope.launch {
             repository.deletePlaylist(playlistId)
         }
     }
 }
+
+private const val MAX_SEARCH_LENGTH = 24

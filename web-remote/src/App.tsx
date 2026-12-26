@@ -126,6 +126,8 @@ export function App() {
     if (feedback) showToast(feedback);
   };
 
+  const queueSize = playback?.queue?.length ?? 0;
+
   // Progress frames reuse the queue reference. Only rebuild rows on structural changes.
   const queueRows = useMemo(() => {
     if (tab !== 'queue') return null;
@@ -469,12 +471,16 @@ export function App() {
       {tab === 'queue' && (
         <main style={{ padding: '4px 16px 16px', maxWidth: '560px', margin: '0 auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '14px', opacity: 0.78 }}>当前播放队列（{playback?.queue.length ?? 0} 首）</span>
-            <button onClick={() => send({ action: 'savePlaylist', playlistName: '客厅歌单' }, '已存为《客厅歌单》')} style={pillBtn}>
+            <span style={{ fontSize: '14px', opacity: 0.78 }}>当前播放队列（{queueSize} 首）</span>
+            <button
+              disabled={queueSize === 0}
+              onClick={() => send({ action: 'savePlaylist', playlistName: '客厅歌单' }, '已存为《客厅歌单》')}
+              style={{ ...pillBtn, opacity: queueSize === 0 ? 0.45 : 1 }}
+            >
               存为歌单
             </button>
           </div>
-          {(playback?.queue || []).length === 0 && (
+          {queueSize === 0 && (
             <div style={{ textAlign: 'center', padding: '40px 16px', opacity: 0.6, fontSize: '14px' }}>
               当前播放队列为空，去「曲库」点播一首吧
             </div>

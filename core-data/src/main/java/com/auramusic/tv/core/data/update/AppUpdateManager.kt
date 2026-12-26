@@ -12,11 +12,15 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.auramusic.tv.core.data.prefs.AppPreferences
 import com.auramusic.tv.core.data.telemetry.TelemetryTracker
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,11 +59,15 @@ data class UpdateManifest(
 ) {
     fun resolvedApkUrls(): List<String> {
         val merged = LinkedHashSet<String>()
-        apkUrls.forEach { u -> u.trim().takeIf { it.startsWith("http") }?.let(merged::add) }
-        apkUrl.trim().takeIf { it.startsWith("http") }?.let(merged::add)
-        downloadUrl.trim().takeIf { it.startsWith("http") }?.let(merged::add)
+        apkUrls.forEach { u -> u.trim().takeIf(::isHttpUrl)?.let(merged::add) }
+        apkUrl.trim().takeIf(::isHttpUrl)?.let(merged::add)
+        downloadUrl.trim().takeIf(::isHttpUrl)?.let(merged::add)
         return merged.toList()
     }
+
+    /** Only real http(s) URLs are downloadable; "httpfoo" is not a URL scheme. */
+    private fun isHttpUrl(url: String): Boolean =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
     fun resolvedFileSize(): Long = when {
         fileSize > 0L -> fileSize
@@ -78,10 +86,16 @@ sealed interface UpdateUiState {
     data object Checking : UpdateUiState
     data object NotConfigured : UpdateUiState
     data class UpToDate(val currentVersionName: String) : UpdateUiState
-    data class Available(val manifest: UpdateManifest) : UpdateUiState
+    data class Available(val manifest: UpdateManifest, val isForced: Boolean = false) : UpdateUiState
     data class Downloading(val manifest: UpdateManifest, val progressPercent: Int) : UpdateUiState
     data class ReadyToInstall(val manifest: UpdateManifest, val apkFile: File) : UpdateUiState
-    data class Error(val message: String) : UpdateUiState
+    data class Error(val message: String, val requiredUpdate: UpdateManifest? = null) : UpdateUiState
+}
+
+internal fun UpdateUiState.afterDismiss(): UpdateUiState = when (this) {
+    is UpdateUiState.Available -> if (isForced) this else UpdateUiState.Idle
+    is UpdateUiState.Error -> if (requiredUpdate != null) this else UpdateUiState.Idle
+    else -> this
 }
 
 /**
@@ -89,7 +103,13 @@ sealed interface UpdateUiState {
  * and SHA-256 verification. Kept Android-free for fast JVM unit tests.
  */
 object UpdateVerification {
-    private val json = Json { ignoreUnknownKeys = true }
+    // coerceInputValues: update APIs may send explicit nulls for optional fields (sha256,
+    // changelog, apkUrls, releaseNotes...); those should fall back to the manifest defaults
+    // instead of failing the whole update check.
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     fun parseManifest(raw: String): Result<UpdateManifest> = runCatching {
         val trimmed = raw.trim()
@@ -110,6 +130,18 @@ object UpdateVerification {
             return false
         }
         return manifest.versionCode > currentVersionCode && manifest.resolvedApkUrls().isNotEmpty()
+    }
+
+    /**
+     * Whether the offered update must not be dismissed. [minSupportedCode] is the oldest
+     * versionCode still allowed to run; [UpdateManifest.forceUpdate] marks a release as mandatory.
+     * A forced update only makes sense when the manifest actually offers a newer build than the
+     * installed one (otherwise there is nothing to install and the user would be trapped).
+     */
+    fun isForceUpdateRequired(currentVersionCode: Int, manifest: UpdateManifest): Boolean {
+        if (manifest.versionCode <= currentVersionCode) return false
+        if (manifest.forceUpdate) return true
+        return manifest.minSupportedCode > 0 && currentVersionCode < manifest.minSupportedCode
     }
 
     fun isLikelyHtmlContentType(contentType: String?): Boolean {
@@ -144,7 +176,10 @@ object UpdateVerification {
     fun splitUrls(raw: String): List<String> =
         raw.split(",", "\n", ";")
             .map { it.trim() }
-            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .filter {
+                it.startsWith("http://", ignoreCase = true) ||
+                    it.startsWith("https://", ignoreCase = true)
+            }
             .distinct()
 }
 
@@ -204,9 +239,19 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun dismissPrompt() {
-        if (_state.value is UpdateUiState.Available || _state.value is UpdateUiState.Error) {
-            _state.value = UpdateUiState.Idle
-        }
+        _state.update { it.afterDismiss() }
+    }
+
+    private fun isForced(manifest: UpdateManifest) =
+        UpdateVerification.isForceUpdateRequired(currentVersionCode, manifest)
+
+    // Keep the prompt active during download and when returning from the system installer.
+    fun requiredUpdate(state: UpdateUiState): UpdateManifest? = when (state) {
+        is UpdateUiState.Available -> state.manifest.takeIf { state.isForced }
+        is UpdateUiState.Downloading -> state.manifest.takeIf(::isForced)
+        is UpdateUiState.ReadyToInstall -> state.manifest.takeIf(::isForced)
+        is UpdateUiState.Error -> state.requiredUpdate
+        else -> null
     }
 
     private val operation = Mutex()
@@ -214,7 +259,12 @@ class AppUpdateManager @Inject constructor(
     suspend fun checkForUpdate(silent: Boolean = false): UpdateUiState {
         if (silent && operation.isLocked) return state.value
         return operation.withLock {
-            if (silent && state.value !is UpdateUiState.Idle) state.value else checkManifest(silent)
+            val current = state.value
+            if (requiredUpdate(current) != null || (silent && current !is UpdateUiState.Idle)) {
+                current
+            } else {
+                checkManifest(silent)
+            }
         }
     }
 
@@ -258,7 +308,9 @@ class AppUpdateManager @Inject constructor(
                 parsedManifest = attempt.getOrNull()
                 break
             } else {
-                lastError = attempt.exceptionOrNull()?.message
+                val err = attempt.exceptionOrNull()
+                if (err is CancellationException) throw err
+                lastError = err?.message
             }
         }
 
@@ -281,7 +333,7 @@ class AppUpdateManager @Inject constructor(
                 "update_check",
                 mapOf("result" to "available", "targetCode" to manifest.versionCode.toString())
             )
-            val avail = UpdateUiState.Available(manifest)
+            val avail = UpdateUiState.Available(manifest, isForced = isForced(manifest))
             _state.value = avail
             avail
         } else {
@@ -296,6 +348,14 @@ class AppUpdateManager @Inject constructor(
         if (!operation.tryLock()) return
         try {
             downloadVerifiedPackage(manifest)
+        } catch (cancelled: CancellationException) {
+            // The dialog scope can be cancelled when Android recreates the activity.
+            _state.update { current ->
+                if (current is UpdateUiState.Downloading) {
+                    UpdateUiState.Available(current.manifest, isForced(current.manifest))
+                } else current
+            }
+            throw cancelled
         } finally {
             operation.unlock()
         }
@@ -304,7 +364,7 @@ class AppUpdateManager @Inject constructor(
     private suspend fun downloadVerifiedPackage(manifest: UpdateManifest) = withContext(Dispatchers.IO) {
         val urls = manifest.resolvedApkUrls()
         if (urls.isEmpty()) {
-            _state.value = UpdateUiState.Error("更新清单未提供有效的 APK 下载地址")
+            _state.value = UpdateUiState.Error("更新清单未提供有效的 APK 下载地址", requiredUpdate(_state.value))
             return@withContext
         }
 
@@ -342,6 +402,7 @@ class AppUpdateManager @Inject constructor(
                         FileOutputStream(targetApk).use { output ->
                             val buffer = ByteArray(32 * 1024)
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buffer)
                                 if (read <= 0) break
                                 downloadedBytes += read
@@ -374,8 +435,10 @@ class AppUpdateManager @Inject constructor(
                 )
                 break
             } else {
-                lastError = attempt.exceptionOrNull()?.message
+                val err = attempt.exceptionOrNull()
                 runCatching { targetApk.delete() }
+                if (err is CancellationException) throw err
+                lastError = err?.message
             }
         }
 
@@ -384,7 +447,7 @@ class AppUpdateManager @Inject constructor(
                 "update_download_failed",
                 mapOf("targetCode" to manifest.versionCode.toString())
             )
-            _state.value = UpdateUiState.Error("安装包校验或下载失败：${lastError ?: "所有线路均不可用"}")
+            _state.value = UpdateUiState.Error("安装包校验或下载失败：${lastError ?: "所有线路均不可用"}", requiredUpdate(_state.value))
             return@withContext
         }
 
@@ -507,7 +570,7 @@ class AppUpdateManager @Inject constructor(
             context.startActivity(installIntent)
             true
         }.getOrElse { err ->
-            _state.value = UpdateUiState.Error("拉起系统安装器失败：${err.message ?: "请检查安装权限"}")
+            _state.value = UpdateUiState.Error("拉起系统安装器失败：${err.message ?: "请检查安装权限"}", requiredUpdate(_state.value))
             false
         }
     }

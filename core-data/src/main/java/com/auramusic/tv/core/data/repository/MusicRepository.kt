@@ -19,6 +19,7 @@ import com.auramusic.tv.core.data.db.SourceEntity
 import com.auramusic.tv.core.data.db.TrackDao
 import com.auramusic.tv.core.data.prefs.AppPreferences
 import com.auramusic.tv.core.data.scanner.LibrarySyncManager
+import com.auramusic.tv.core.data.scanner.SyncTransactionRunner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -50,6 +51,14 @@ class MusicRepository @Inject constructor(
     private val subsonicClient: com.auramusic.tv.core.data.scanner.SubsonicClient,
     val syncManager: LibrarySyncManager
 ) {
+    /**
+     * Test seam: local JVM tests cannot build a Room database, so they replace this runner with
+     * an inline implementation. Production uses Room's real transaction wrapper.
+     */
+    internal var transactionRunner: SyncTransactionRunner = object : SyncTransactionRunner {
+        override suspend fun <R> run(block: suspend () -> R): R = database.withTransaction(block)
+    }
+
     private val _sourceAddedEvents = MutableSharedFlow<SourceEntity>(extraBufferCapacity = 4)
     val sourceAddedEvents: SharedFlow<SourceEntity> = _sourceAddedEvents.asSharedFlow()
 
@@ -88,7 +97,7 @@ class MusicRepository @Inject constructor(
         if (query.isBlank()) {
             return trackDao.firstVisibleTracks(60).map { it.toAudioTrack() }
         }
-        return trackDao.searchTracks(query).map { it.toAudioTrack() }
+        return trackDao.searchTracks(sqlLikePattern(query)).map { it.toAudioTrack() }
     }
 
     suspend fun playableTrack(id: String): AudioTrack? =
@@ -101,7 +110,8 @@ class MusicRepository @Inject constructor(
         trackDao.getTracksInFolder(sourceId, folder).map { it.toAudioTrack() }
 
     suspend fun recordPlay(trackId: String) {
-        historyDao.upsertHistory(PlaybackHistoryEntity(trackId = trackId, playedAt = System.currentTimeMillis()))
+        // Increment playCount atomically instead of replacing the row with playCount=1 every time.
+        historyDao.recordPlayHistory(trackId, System.currentTimeMillis())
         // WebDAV stage-2 scraping: playback time is an idle-enough window to enrich pending tags.
         syncManager.enrichOnPlayback(trackId)
     }
@@ -129,7 +139,7 @@ class MusicRepository @Inject constructor(
     suspend fun saveQueueAsPlaylist(name: String, tracks: List<AudioTrack>): PlaylistEntity {
         val id = "pl_${UUID.randomUUID().toString().take(8)}"
         val playlist = PlaylistEntity(id = id, name = name, coverUri = tracks.firstOrNull()?.coverUri)
-        database.withTransaction {
+        transactionRunner.run {
             playlistDao.upsertPlaylist(playlist)
             playlistDao.insertRefs(tracks.mapIndexed { idx, t -> PlaylistTrackCrossRef(id, t.id, idx) })
         }
@@ -137,7 +147,7 @@ class MusicRepository @Inject constructor(
     }
 
     suspend fun deletePlaylist(playlistId: String) {
-        database.withTransaction {
+        transactionRunner.run {
             playlistDao.deleteRefs(playlistId)
             playlistDao.deletePlaylist(playlistId)
         }
@@ -160,7 +170,7 @@ class MusicRepository @Inject constructor(
     }
 
     suspend fun deleteSource(sourceId: String) {
-        database.withTransaction {
+        transactionRunner.run {
             trackDao.deleteBySource(sourceId)
             sourceDao.deleteById(sourceId)
         }
@@ -171,11 +181,21 @@ class MusicRepository @Inject constructor(
         if (settings.lastQueueTrackIds.isEmpty()) return null
         val mapById = trackDao.getTracksByIds(settings.lastQueueTrackIds).associateBy { it.id }
         val restored = settings.lastQueueTrackIds.mapNotNull { id ->
-            mapById[id]?.toAudioTrack()
+            // Offline sources (unplugged USB, sleeping NAS) keep their rows but are hidden from
+            // every other queue/browse view; they must not be restored into the active queue.
+            mapById[id]?.takeUnless { it.isOfflineHidden }?.toAudioTrack()
         }
         if (restored.isEmpty()) return null
-        val startIdx = restored.indexOfFirst { it.id == settings.lastTrackId }.coerceAtLeast(0)
-        return restored to (startIdx to settings.lastPositionMs)
+        val restoredIndex = restored.indexOfFirst { it.id == settings.lastTrackId }
+        val startIdx = restoredIndex.coerceAtLeast(0)
+        // If the saved current track is gone from the restored queue, the saved position belongs
+        // to another track and must not be applied to whatever happens to be first.
+        val startPositionMs = if (restoredIndex >= 0) {
+            settings.lastPositionMs.coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return restored to (startIdx to startPositionMs)
     }
 }
 
@@ -220,4 +240,18 @@ object DataModule {
                 }
             }
         }
+}
+
+/**
+ * Builds a SQL LIKE pattern matching [query] as a literal substring. `%`, `_` and the escape
+ * character `\` itself are escaped so user input such as "100%" or "a_b" is not interpreted as
+ * a wildcard. Pair with `LIKE :pattern ESCAPE '\'`.
+ */
+internal fun sqlLikePattern(query: String): String = buildString {
+    append('%')
+    for (ch in query) {
+        if (ch == '\\' || ch == '%' || ch == '_') append('\\')
+        append(ch)
+    }
+    append('%')
 }

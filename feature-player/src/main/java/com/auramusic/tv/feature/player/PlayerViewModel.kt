@@ -17,6 +17,8 @@ import com.auramusic.tv.core.data.repository.MusicRepository
 import com.auramusic.tv.core.design.components.AmbientPalette
 import com.auramusic.tv.core.webserver.AuraWebServer
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -52,12 +55,16 @@ class PlayerViewModel @Inject constructor(
     private val webServer: AuraWebServer
 ) : ViewModel() {
 
+    /** Test seam: local JVM tests replace scope with an injected scope. */
+    internal var testScope: CoroutineScope? = null
+    private val scope: CoroutineScope get() = testScope ?: viewModelScope
+
     val playbackState: StateFlow<PlaybackState> = playbackEngine.playbackState
     val beatEnergy: StateFlow<Float> = playbackEngine.beatProcessor.beatEnergy
     val pairingUrl: StateFlow<String> = webServer.pairingUrl
 
     val settings: StateFlow<UserSettings> = preferences.settingsFlow.stateIn(
-        viewModelScope,
+        scope,
         SharingStarted.WhileSubscribed(5_000),
         UserSettings()
     )
@@ -71,7 +78,7 @@ class PlayerViewModel @Inject constructor(
         settings
     ) { lines, state, cfg ->
         LrcParser.findActiveIndex(lines, state.positionMs, cfg.lyricOffsetMs)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), -1)
 
     private val _ambientPalette = MutableStateFlow(AmbientPalette())
     val ambientPalette: StateFlow<AmbientPalette> = _ambientPalette.asStateFlow()
@@ -103,7 +110,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun observeTrackChanges() {
-        viewModelScope.launch {
+        scope.launch {
             playbackState
                 .distinctUntilChangedBy { it.currentTrack?.id }
                 .collect { state ->
@@ -127,7 +134,7 @@ class PlayerViewModel @Inject constructor(
      * so "继续聆听" accurately resumes from where the user left off instead of 0:00.
      */
     private fun observePauseAndPeriodicPersistence() {
-        viewModelScope.launch {
+        scope.launch {
             playbackState
                 .distinctUntilChangedBy { it.isPlaying }
                 .collect { state ->
@@ -136,7 +143,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
         }
-        viewModelScope.launch {
+        scope.launch {
             while (isActive) {
                 delay(10_000L)
                 val state = playbackState.value
@@ -150,7 +157,7 @@ class PlayerViewModel @Inject constructor(
     fun persistCurrentPosition() {
         val state = playbackState.value
         if (state.currentTrack != null) {
-            viewModelScope.launch { saveStateSnapshot(state) }
+            scope.launch { saveStateSnapshot(state) }
         }
     }
 
@@ -159,7 +166,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun observeRemoteImmersiveToggle() {
-        viewModelScope.launch {
+        scope.launch {
             webServer.remoteImmersiveToggle.collect {
                 if (_isImmersive.value) {
                     onUserInteraction()
@@ -171,9 +178,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun loadLyricsFor(track: AudioTrack) {
-        lyricsFetchJob = viewModelScope.launch {
+        lyricsFetchJob = scope.launch {
             val parsed = withContext(Dispatchers.IO) {
-                val raw = track.embeddedLyrics ?: track.lyricUri?.let { uri ->
+                // An empty (but non-null) embeddedLyrics must not shadow a valid lyricUri file.
+                val raw = track.embeddedLyrics?.takeIf { it.isNotBlank() } ?: track.lyricUri?.let { uri ->
                     runCatching { File(URI(uri)).readText() }.getOrNull()
                 }
                 val local = LrcParser.parse(raw)
@@ -195,12 +203,22 @@ class PlayerViewModel @Inject constructor(
         resetImmersiveTimer()
     }
 
-    fun resetImmersiveTimer() {
+    fun resetImmersiveTimer(timeoutOverrideSec: Int? = null) {
         immersiveJob?.cancel()
         if (_isDrawerOpen.value) return
-        val timeoutMs = settings.value.immersiveTimeoutSec.coerceIn(12, 60) * 1000L
-        immersiveJob = viewModelScope.launch {
-            delay(timeoutMs)
+        immersiveJob = scope.launch {
+            // `settings` is a WhileSubscribed StateFlow whose initial value is the default
+            // UserSettings (15s), so read the persisted value directly for the first timer.
+            val timeoutSec = timeoutOverrideSec
+                ?: try {
+                    preferences.settingsFlow.first().immersiveTimeoutSec
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                ?: settings.value.immersiveTimeoutSec
+            delay(timeoutSec.coerceIn(12, 60) * 1000L)
             if (!_isDrawerOpen.value) {
                 _isImmersive.value = true
             }
@@ -228,7 +246,7 @@ class PlayerViewModel @Inject constructor(
         val track = playbackState.value.currentTrack ?: return
         val nextFav = !track.isFavorite
         playbackEngine.updateTrackFavorite(track.id, nextFav)
-        viewModelScope.launch {
+        scope.launch {
             repository.toggleFavorite(track.id, nextFav)
         }
     }
@@ -240,36 +258,28 @@ class PlayerViewModel @Inject constructor(
 
     fun lockAcousticPreset(preset: AcousticPreset) {
         playbackEngine.setAcousticPreset(preset)
-        viewModelScope.launch { preferences.setAcousticPreset(preset) }
+        scope.launch { preferences.setAcousticPreset(preset) }
     }
 
     fun toggleBeatGlow() {
         val next = !settings.value.beatGlowEnabled
         playbackEngine.setBeatGlowEnabled(next && !settings.value.performanceMode)
-        viewModelScope.launch { preferences.setBeatGlowEnabled(next) }
+        scope.launch { preferences.setBeatGlowEnabled(next) }
     }
 
     fun cycleImmersiveTimeout() {
-        val next = when (settings.value.immersiveTimeoutSec) {
-            12 -> 15
-            15 -> 30
-            else -> 12
-        }
-        viewModelScope.launch { preferences.setImmersiveTimeoutSec(next) }
-        resetImmersiveTimer()
+        val next = nextImmersiveTimeoutSec(settings.value.immersiveTimeoutSec)
+        scope.launch { preferences.setImmersiveTimeoutSec(next) }
+        // The StateFlow still holds the old value until DataStore emits, so pass the new timeout.
+        resetImmersiveTimer(next)
     }
 
     fun cycleSleepTimer() {
-        val next = when (_sleepTimerMinutes.value) {
-            null -> 15
-            15 -> 30
-            30 -> 60
-            else -> null
-        }
+        val next = nextSleepTimerMinutes(_sleepTimerMinutes.value)
         _sleepTimerMinutes.value = next
         sleepJob?.cancel()
         if (next != null) {
-            sleepJob = viewModelScope.launch {
+            sleepJob = scope.launch {
                 delay(next * 60_000L)
                 playbackEngine.pause()
                 _sleepTimerMinutes.value = null
@@ -282,11 +292,26 @@ class PlayerViewModel @Inject constructor(
         if (queue.isEmpty()) return
         val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
         val name = "客厅歌单 · $stamp"
-        viewModelScope.launch {
+        scope.launch {
             repository.saveQueueAsPlaylist(name, queue)
             _queueActionMessage.value = "已保存《$name》（${queue.size} 首）"
             delay(2500L)
             _queueActionMessage.value = null
         }
     }
+}
+
+/** 12s → 15s → 30s → 12s; any unexpected value falls back to 12s. */
+internal fun nextImmersiveTimeoutSec(current: Int): Int = when (current) {
+    12 -> 15
+    15 -> 30
+    else -> 12
+}
+
+/** Sleep timer cycle: off → 15 → 30 → 60 → off. */
+internal fun nextSleepTimerMinutes(current: Int?): Int? = when (current) {
+    null -> 15
+    15 -> 30
+    30 -> 60
+    else -> null
 }

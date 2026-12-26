@@ -59,4 +59,32 @@ class TelemetryTrackerTest {
         assertEquals(listOf("upload-1", "upload-2", "recent", "new"), updated)
         assertEquals(listOf("recent", "new"), updated.drop(2))
     }
+
+    @Test
+    fun sanitizePropsTruncatesLongValuesAndHandlesCaseInsensitiveForbiddenSubstrings() {
+        val longKey = "k".repeat(80)
+        val longVal = "v".repeat(200)
+        val clean = TelemetrySanitizer.sanitizeProps(
+            mapOf(
+                "   " to "ignored",
+                "UserPassword" to "secret",
+                "FilePath" to "/mnt/usb/a.flac",
+                "client_IP" to "10.0.0.1",
+                " $longKey " to " $longVal "
+            )
+        )
+        assertEquals(1, clean.size)
+        val (k, v) = clean.entries.first()
+        assertEquals(48, k.length)
+        assertEquals(120, v.length)
+    }
+
+    @Test
+    fun trimRingBufferHandlesZeroAndNegativeLimitSafely() {
+        val lines = listOf("a", "b", "c")
+        assertTrue(TelemetrySanitizer.trimRingBuffer(lines, 0).isEmpty())
+        assertTrue(TelemetrySanitizer.trimRingBuffer(lines, -3).isEmpty())
+        val capped = TelemetrySanitizer.appendEvent(lines, "d", limit = 2, inFlightCount = 3)
+        assertEquals(lines, capped)
+    }
 }

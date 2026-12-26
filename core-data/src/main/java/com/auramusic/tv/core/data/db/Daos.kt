@@ -69,8 +69,12 @@ interface TrackDao {
     @Query("SELECT DISTINCT parentFolder FROM tracks WHERE isOfflineHidden = 0 AND sourceId = :sourceId ORDER BY parentFolder ASC")
     suspend fun getFoldersForSource(sourceId: String): List<String>
 
-    @Query("SELECT * FROM tracks WHERE isOfflineHidden = 0 AND (title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' OR album LIKE '%' || :query || '%') LIMIT 100")
-    suspend fun searchTracks(query: String): List<TrackEntity>
+    /**
+     * [pattern] is a complete LIKE pattern (already wrapped in `%`) whose `%`, `_` and `\` are
+     * escaped with a backslash; see `sqlLikePattern` in MusicRepository.
+     */
+    @Query("SELECT * FROM tracks WHERE isOfflineHidden = 0 AND (title LIKE :pattern ESCAPE '\\' OR artist LIKE :pattern ESCAPE '\\' OR album LIKE :pattern ESCAPE '\\') LIMIT 100")
+    suspend fun searchTracks(pattern: String): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getTracksByIds(ids: List<String>): List<TrackEntity>
@@ -145,6 +149,17 @@ interface PlaylistDao {
 interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHistory(entry: PlaybackHistoryEntity)
+
+    /**
+     * Records one play atomically: inserts playCount=1 for a new track and increments the existing
+     * count otherwise. A single statement avoids a read-modify-write race between concurrent plays
+     * and works on the SQLite versions shipped with minSdk 26 (no UPSERT syntax required).
+     */
+    @Query(
+        "INSERT OR REPLACE INTO playback_history (trackId, playedAt, playCount) " +
+            "VALUES (:trackId, :playedAt, COALESCE((SELECT playCount FROM playback_history WHERE trackId = :trackId), 0) + 1)"
+    )
+    suspend fun recordPlayHistory(trackId: String, playedAt: Long)
 
     @Query(
         """

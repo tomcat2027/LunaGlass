@@ -36,8 +36,8 @@ android {
         applicationId = "com.lunaglass.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 117
-        versionName = "1.1.7-4k"
+        versionCode = 118
+        versionName = "1.1.8-4k"
 
         val updateUrls = configProp("updateManifestUrls", "lunaglass.updateManifestUrls",
             "LUNAGLASS_UPDATE_MANIFEST_URLS", "https://mymusic.enlibb.cn/latest.json")

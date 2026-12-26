@@ -1,7 +1,61 @@
 // Run with Node 24: node --experimental-transform-types --test test-client.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AuraWsClient } from './src/api.ts';
+import {
+  AuraWsClient,
+  deleteSource,
+  getAuthToken,
+  listSources,
+  pingServer,
+  saveSource,
+  searchLibrary,
+  testSourceConnection,
+  uploadLyrics
+} from './src/api.ts';
+
+function setupBrowserEnv({ search = '', protocol = 'http:', host = 'localhost', token = 'fixture' } = {}) {
+  const storage = new Map(token ? [['aura_token', token]] : []);
+  const listeners = new Map();
+  const timers = [];
+  let visibilityState = 'visible';
+
+  globalThis.document = {
+    get visibilityState() { return visibilityState; },
+    set visibilityState(v) { visibilityState = v; },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    }
+  };
+  globalThis.window = {
+    location: { host, protocol, search },
+    setTimeout(fn, delay) {
+      const id = timers.length + 1;
+      timers.push({ id, fn, delay, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      const t = timers.find(item => item.id === id);
+      if (t) t.cleared = true;
+    }
+  };
+  globalThis.localStorage = {
+    getItem: (k) => storage.has(k) ? storage.get(k) : null,
+    setItem: (k, v) => { storage.set(k, String(v)); }
+  };
+
+  return {
+    storage,
+    timers,
+    triggerVisibility(state) {
+      visibilityState = state;
+      for (const fn of listeners.get('visibilitychange') || []) fn();
+    }
+  };
+}
 
 test('one live connection, ordered progress, replacement snapshots and revocation', () => {
   const sockets = [], states = [];
@@ -52,4 +106,168 @@ test('one live connection, ordered progress, replacement snapshots and revocatio
   client.dispose();
   client.connect();
   assert.equal(sockets.length, 2);
+});
+
+test('getAuthToken trims URL token, persists safely, and tolerates localStorage errors', () => {
+  const env = setupBrowserEnv({ search: '?token=%20abc%231%20', token: '' });
+  assert.equal(getAuthToken(), 'abc#1');
+  assert.equal(env.storage.get('aura_token'), 'abc#1');
+
+  globalThis.window.location.search = '?token=%20%20';
+  assert.equal(getAuthToken(), 'abc#1');
+
+  globalThis.window.location.search = '';
+  globalThis.localStorage = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('quota'); }
+  };
+  assert.equal(getAuthToken(), '');
+  globalThis.window.location.search = '?token=fresh';
+  assert.equal(getAuthToken(), 'fresh');
+});
+
+test('HTTP helpers handle 401/403, malformed JSON, non-array payloads, network errors and URL encoding', async () => {
+  setupBrowserEnv({ token: 'tok#1' });
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/ping') return { ok: false, status: 403 };
+    if (url.startsWith('/api/library/search')) {
+      return { ok: true, status: 200, async json() { return { tracks: 'not-an-array' }; } };
+    }
+    if (url === '/api/sources' && (!init?.method || init.method === 'GET')) {
+      return { ok: true, status: 200, async json() { throw new SyntaxError('bad json'); } };
+    }
+    if (url === '/api/sources/test') {
+      return { ok: true, status: 200, async json() { throw new SyntaxError('html error page'); } };
+    }
+    if (url.startsWith('/api/sources/')) return { ok: true, status: 200 };
+    if (url === '/api/sources' && init?.method === 'POST') throw new Error('offline');
+    if (url === '/api/lyrics/upload') return { ok: false, status: 500 };
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  assert.deepEqual(await pingServer(), { ok: false, unauthorized: true });
+  assert.deepEqual(await searchLibrary('周杰伦 #1 50%?'), []);
+  assert.equal(calls[1].url, `/api/library/search?q=${encodeURIComponent('周杰伦 #1 50%?')}`);
+  assert.equal(calls[1].init.headers['X-Aura-Token'], 'tok#1');
+
+  // listSources catches rejected res.json() instead of leaking unhandled rejection
+  assert.deepEqual(await listSources(), []);
+
+  // testSourceConnection catches rejected res.json()
+  const badJsonTest = await testSourceConnection({
+    name: 'NAS', type: 'SMB', host: '192.168.1.2', shareOrRootPath: '/music', username: 'u', password: 'p'
+  });
+  assert.equal(badJsonTest.success, false);
+
+  assert.equal(await deleteSource('src/1#a?b'), true);
+  assert.equal(calls[4].url, `/api/sources/${encodeURIComponent('src/1#a?b')}`);
+  assert.equal(await saveSource({
+    name: 'NAS', type: 'SMB', host: '192.168.1.2', shareOrRootPath: '/music', username: 'u', password: 'p'
+  }), false);
+  assert.equal(await uploadLyrics('t1', '[00:01.00]hi'), false);
+
+  // testSourceConnection validates 403 and invalid JSON shape
+  globalThis.fetch = async () => ({ ok: false, status: 403 });
+  const forbidden = await testSourceConnection({
+    name: 'NAS', type: 'SMB', host: 'h', shareOrRootPath: '/', username: '', password: ''
+  });
+  assert.equal(forbidden.success, false);
+  assert.match(forbidden.message, /配对码已失效/);
+
+  globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { foo: 'bar' }; } });
+  const badShape = await testSourceConnection({
+    name: 'NAS', type: 'SMB', host: 'h', shareOrRootPath: '/', username: '', password: ''
+  });
+  assert.equal(badShape.success, false);
+});
+
+test('AuraWsClient handles malformed frames, negative progress, backoff, visibilitychange and send errors', () => {
+  const env = setupBrowserEnv({ protocol: 'https:', host: 'tv.local:8765', token: 'a b#c' });
+  const sockets = [];
+  const states = [];
+  const scans = [];
+  const connected = [];
+  let unauthCount = 0;
+
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    static CLOSED = 3;
+    readyState = 0;
+    sent = [];
+    throwOnSend = false;
+    constructor(url) {
+      this.url = url;
+      sockets.push(this);
+    }
+    send(payload) {
+      if (this.throwOnSend) throw new Error('broken pipe');
+      this.sent.push(payload);
+    }
+    close() { this.readyState = 3; }
+    emitRaw(raw) { this.onmessage({ data: raw }); }
+  };
+
+  const client = new AuraWsClient(
+    s => states.push(s),
+    p => scans.push(p),
+    c => connected.push(c),
+    () => { unauthCount += 1; }
+  );
+  client.connect();
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].url, `wss://tv.local:8765/ws?progress=1&token=${encodeURIComponent('a b#c')}`);
+
+  // Connecting state ignores visibilitychange duplicate connect
+  env.triggerVisibility('visible');
+  assert.equal(sockets.length, 1);
+
+  sockets[0].readyState = 1;
+  sockets[0].onopen();
+  assert.deepEqual(connected, [true]);
+
+  // Malformed JSON, null, missing fields, negative/NaN progress are ignored safely
+  sockets[0].emitRaw('{broken');
+  sockets[0].emitRaw('null');
+  sockets[0].emitRaw(JSON.stringify({ type: 'playback_state', playback: null }));
+  sockets[0].emitRaw(JSON.stringify({ type: 'scan_progress', scan: null }));
+  sockets[0].emitRaw(JSON.stringify({ type: 'playback_state', playback: { queue: [], positionMs: 10 } }));
+  sockets[0].emitRaw(JSON.stringify({ type: 'playback_progress', positionMs: -5, durationMs: 100 }));
+  sockets[0].emitRaw(JSON.stringify({ type: 'playback_progress', positionMs: 50, durationMs: -1 }));
+  sockets[0].emitRaw(JSON.stringify({ type: 'scan_progress', scan: { isScanning: true, scannedCount: 3 } }));
+  assert.equal(states.length, 1);
+  assert.equal(scans.length, 1);
+
+  // send() returns true on open, false if socket.send throws
+  assert.equal(client.send({ action: 'toggle' }), true);
+  assert.equal(sockets[0].sent.length, 1);
+  sockets[0].throwOnSend = true;
+  assert.equal(client.send({ action: 'next' }), false);
+
+  // Exponential backoff on consecutive disconnects, reset after open
+  sockets[0].onclose({ code: 1006 });
+  assert.equal(env.timers.at(-1).delay, 2000);
+  env.timers.at(-1).fn();
+  assert.equal(sockets.length, 2);
+  sockets[1].onclose({ code: 1006 });
+  assert.equal(env.timers.at(-1).delay, 4000);
+  env.timers.at(-1).fn();
+  assert.equal(sockets.length, 3);
+  sockets[2].readyState = 1;
+  sockets[2].onopen();
+  sockets[2].onclose({ code: 1006 });
+  assert.equal(env.timers.at(-1).delay, 2000);
+
+  // After 1008 unauthorized, visibilitychange does NOT auto-reconnect with revoked token
+  env.timers.at(-1).fn();
+  assert.equal(sockets.length, 4);
+  sockets[3].onclose({ code: 1008 });
+  assert.equal(unauthCount, 1);
+  env.triggerVisibility('visible');
+  assert.equal(sockets.length, 4);
+
+  client.dispose();
+  assert.equal(client.send({ action: 'toggle' }), false);
 });

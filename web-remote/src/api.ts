@@ -1,13 +1,29 @@
 import type { AudioTrack, PlaybackState, SavedSource, ScanProgress, SourceFormPayload } from './types';
 
+function safeStorageGet(key: string): string {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
 export function getAuthToken(): string {
   const params = new URLSearchParams(window.location.search);
-  const fromUrl = params.get('token');
+  const fromUrl = params.get('token')?.trim();
   if (fromUrl) {
-    localStorage.setItem('aura_token', fromUrl);
+    safeStorageSet('aura_token', fromUrl);
     return fromUrl;
   }
-  return localStorage.getItem('aura_token') || '';
+  return safeStorageGet('aura_token');
 }
 
 function authHeaders(): HeadersInit {
@@ -20,7 +36,7 @@ function authHeaders(): HeadersInit {
 export async function pingServer(): Promise<{ ok: boolean; unauthorized: boolean }> {
   try {
     const res = await fetch('/api/ping', { headers: authHeaders() });
-    return { ok: res.ok, unauthorized: res.status === 401 };
+    return { ok: res.ok, unauthorized: res.status === 401 || res.status === 403 };
   } catch {
     return { ok: false, unauthorized: false };
   }
@@ -34,7 +50,7 @@ export async function searchLibrary(query: string, signal?: AbortSignal): Promis
     });
     if (!res.ok) return [];
     const data = await res.json();
-    return data.tracks || [];
+    return Array.isArray(data?.tracks) ? data.tracks : [];
   } catch {
     return [];
   }
@@ -44,7 +60,8 @@ export async function listSources(): Promise<SavedSource[]> {
   try {
     const res = await fetch('/api/sources', { headers: authHeaders() });
     if (!res.ok) return [];
-    return res.json();
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
   } catch {
     return [];
   }
@@ -69,13 +86,20 @@ export async function testSourceConnection(payload: SourceFormPayload): Promise<
       headers: authHeaders(),
       body: JSON.stringify(payload)
     });
-    if (res.status === 401) {
+    if (res.status === 401 || res.status === 403) {
       return { success: false, message: '配对码已失效，请重新扫描电视上的二维码' };
     }
     if (!res.ok) {
       return { success: false, message: `请求失败（HTTP ${res.status}）` };
     }
-    return res.json();
+    const data = await res.json();
+    if (!data || typeof data !== 'object' || typeof data.success !== 'boolean') {
+      return { success: false, message: '电视返回了无效响应' };
+    }
+    return {
+      success: data.success,
+      message: typeof data.message === 'string' ? data.message : (data.success ? '连接成功' : '连接失败')
+    };
   } catch {
     return { success: false, message: '无法连接电视，请确认手机与电视在同一 Wi-Fi' };
   }
@@ -113,6 +137,8 @@ export async function uploadLyrics(trackId: string, lrcContent: string): Promise
 export class AuraWsClient {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
+  private unauthorized = false;
   private disposed = false;
 
   constructor(
@@ -125,7 +151,12 @@ export class AuraWsClient {
   }
 
   private handleVisibility = () => {
-    if (!this.disposed && document.visibilityState === 'visible' && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+    if (
+      !this.disposed &&
+      !this.unauthorized &&
+      document.visibilityState === 'visible' &&
+      (!this.ws || (this.ws.readyState !== WebSocket.OPEN && this.ws.readyState !== WebSocket.CONNECTING))
+    ) {
       this.connect();
     }
   };
@@ -133,6 +164,7 @@ export class AuraWsClient {
   connect() {
     if (this.disposed || this.ws?.readyState === WebSocket.OPEN ||
         this.ws?.readyState === WebSocket.CONNECTING) return;
+    this.unauthorized = false;
     this.clearTimer();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const token = encodeURIComponent(getAuthToken());
@@ -143,28 +175,40 @@ export class AuraWsClient {
       this.ws = socket;
       let snapshot: PlaybackState | null = null;
       const current = () => !this.disposed && this.ws === socket;
-      socket.onopen = () => { if (current()) this.onConnectedChange(true); };
+      socket.onopen = () => {
+        if (!current()) return;
+        this.reconnectAttempts = 0;
+        this.onConnectedChange(true);
+      };
       socket.onclose = (event) => {
         if (!current()) return;
         this.ws = null;
         this.onConnectedChange(false);
-        if (event.code === 1008) this.onUnauthorized();
-        else this.scheduleReconnect();
+        if (event?.code === 1008) {
+          this.unauthorized = true;
+          this.onUnauthorized();
+        } else {
+          this.scheduleReconnect();
+        }
       };
       socket.onerror = () => { if (current()) this.onConnectedChange(false); };
       socket.onmessage = (evt) => {
         if (!current()) return;
         try {
           const msg = JSON.parse(evt.data);
-          if (msg.type === 'playback_state' && msg.playback) {
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'playback_state' && msg.playback && typeof msg.playback === 'object') {
             snapshot = msg.playback as PlaybackState;
             this.onPlayback(snapshot);
           }
           if (msg.type === 'playback_progress' && snapshot &&
-              Number.isFinite(msg.positionMs) && Number.isFinite(msg.durationMs)) {
+              Number.isFinite(msg.positionMs) && Number.isFinite(msg.durationMs) &&
+              msg.positionMs >= 0 && msg.durationMs >= 0) {
             this.onPlayback({ ...snapshot, positionMs: msg.positionMs, durationMs: msg.durationMs });
           }
-          if (msg.type === 'scan_progress' && msg.scan) this.onScan(msg.scan);
+          if (msg.type === 'scan_progress' && msg.scan && typeof msg.scan === 'object') {
+            this.onScan(msg.scan);
+          }
         } catch {
           // ignore malformed frame
         }
@@ -176,8 +220,12 @@ export class AuraWsClient {
 
   send(command: Record<string, unknown>): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(command));
-      return true;
+      try {
+        this.ws.send(JSON.stringify(command));
+        return true;
+      } catch {
+        return false;
+      }
     }
     return false;
   }
@@ -186,8 +234,10 @@ export class AuraWsClient {
     this.disposed = true;
     this.clearTimer();
     document.removeEventListener('visibilitychange', this.handleVisibility);
+    const socket = this.ws;
+    this.ws = null;
     try {
-      this.ws?.close();
+      socket?.close();
     } catch {
       // ignore
     }
@@ -196,7 +246,9 @@ export class AuraWsClient {
   private scheduleReconnect() {
     if (this.disposed) return;
     this.clearTimer();
-    this.reconnectTimer = window.setTimeout(() => this.connect(), 2000);
+    const delayMs = Math.min(2000 * Math.pow(2, this.reconnectAttempts), 30000);
+    this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 10);
+    this.reconnectTimer = window.setTimeout(() => this.connect(), delayMs);
   }
 
   private clearTimer() {

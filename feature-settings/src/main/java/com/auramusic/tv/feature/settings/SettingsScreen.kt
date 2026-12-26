@@ -654,7 +654,11 @@ fun SettingsScreen(
                                         UpdateUiState.Checking -> "正在检查新版本..."
                                         UpdateUiState.NotConfigured -> "尚未配置更新清单地址，可点右侧填入测试源 URL"
                                         is UpdateUiState.UpToDate -> "当前已是最新版本（v${st.currentVersionName}）"
-                                        is UpdateUiState.Available -> "发现新版本 v${st.manifest.versionName}：${st.manifest.resolvedChangelog().firstOrNull() ?: "性能优化与问题修复"}"
+                                        is UpdateUiState.Available -> if (st.isForced) {
+                                            "需更新至 v${st.manifest.versionName} 才能继续使用"
+                                        } else {
+                                            "发现新版本 v${st.manifest.versionName}：${st.manifest.resolvedChangelog().firstOrNull() ?: "性能优化与问题修复"}"
+                                        }
                                         is UpdateUiState.Downloading -> "正在下载 v${st.manifest.versionName}：${st.progressPercent}%"
                                         is UpdateUiState.ReadyToInstall -> "v${st.manifest.versionName} 校验通过，点击拉起系统安装"
                                         is UpdateUiState.Error -> st.message

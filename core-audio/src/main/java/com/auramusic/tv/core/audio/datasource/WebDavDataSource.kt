@@ -114,6 +114,7 @@ class WebDavDataSource(
 }
 
 internal fun prepareWebDavRange(stream: InputStream, skip: Long, length: Long, requested: Long): Long {
+    if (skip < 0) throw IOException("Invalid negative WebDAV seek offset: $skip")
     if (length >= 0 && skip > length) throw IOException("WebDAV seek beyond end of file")
     var pending = skip
     while (pending > 0) {

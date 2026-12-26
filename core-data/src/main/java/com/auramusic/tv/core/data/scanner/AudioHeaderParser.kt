@@ -49,7 +49,10 @@ object AudioHeaderParser {
      * VORBIS_COMMENT (type 4) for TITLE / ARTIST / ALBUM tags.
      */
     fun parseFlacHeader(data: ByteArray, length: Int): HeaderMeta {
-        if (length < 8 || !isFlacMagic(data)) return HeaderMeta()
+        // Public API: callers may pass a read length larger than the buffer (or a negative one).
+        // Clamp once so every subsequent block/comment bound check is relative to real bytes.
+        val safeLength = length.coerceIn(0, data.size)
+        if (safeLength < 8 || !isFlacMagic(data)) return HeaderMeta()
         var pos = 4
         var sampleRate = 44100
         var bitDepth = 16
@@ -58,7 +61,7 @@ object AudioHeaderParser {
         var artist: String? = null
         var album: String? = null
 
-        while (pos + 4 <= length) {
+        while (pos + 4 <= safeLength) {
             val header = data[pos].toInt() and 0xFF
             val isLast = (header and 0x80) != 0
             val blockType = header and 0x7F
@@ -66,7 +69,7 @@ object AudioHeaderParser {
                 ((data[pos + 2].toInt() and 0xFF) shl 8) or
                 (data[pos + 3].toInt() and 0xFF)
             pos += 4
-            if (pos + blockLen > length) break
+            if (pos + blockLen > safeLength) break
 
             when (blockType) {
                 0 -> if (blockLen >= 18) { // STREAMINFO

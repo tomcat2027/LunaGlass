@@ -26,6 +26,12 @@ import javax.inject.Singleton
 class WebDavScanner @Inject constructor(
     private val okHttpClient: OkHttpClient
 ) {
+    /**
+     * Test seam: [android.net.Uri] is a stubbed Android API in local JVM unit tests, so tests may
+     * substitute a pure-JVM codec. Production always uses [AndroidWebDavUriCodec].
+     */
+    internal var uriCodec: WebDavUriCodec = AndroidWebDavUriCodec
+
     private val audioExtensions = setOf("flac", "wav", "mp3", "m4a", "aac", "ogg", "opus", "alac", "dsf", "dff", "ape")
     private val responseRegex = Regex("""<[^:>]*:?response\b[^>]*>([\s\S]*?)</[^:>]*:?response>""", RegexOption.IGNORE_CASE)
     private val hrefRegex = Regex("""<[^:>]*:?href[^>]*>([^<]+)</[^:>]*:?href>""", RegexOption.IGNORE_CASE)
@@ -61,7 +67,7 @@ class WebDavScanner @Inject constructor(
         val initialUrl = buildInitialTargetUrl(source.host, source.shareOrRootPath)
         val parsedInitial = initialUrl.toHttpUrlOrNull() ?: return@withContext emptyList()
         val origin = buildOrigin(parsedInitial)
-        val startPath = parsedInitial.encodedPath.let { Uri.decode(it) }.ifBlank { "/" }
+        val startPath = parsedInitial.encodedPath.let { uriCodec.decode(it) }.ifBlank { "/" }
 
         val queue = ArrayDeque<String>()
         queue.add(if (startPath.endsWith("/")) startPath else "$startPath/")
@@ -99,12 +105,7 @@ class WebDavScanner @Inject constructor(
             }
 
             for ((href, isCollectionTag) in entries) {
-                val decoded = Uri.decode(href)
-                val normalized = if (decoded.startsWith("http://", true) || decoded.startsWith("https://", true)) {
-                    Uri.parse(decoded).path.orEmpty()
-                } else {
-                    decoded
-                }
+                val normalized = resolveEntryPath(href, currentDir) ?: continue
                 val normEntry = normalized.trimEnd('/').ifEmpty { "/" }
                 if (normEntry == normCurrent) continue
 
@@ -119,7 +120,7 @@ class WebDavScanner @Inject constructor(
                         onProgress(tracks.size + 1, fileName)
                         val parentFolder = normalized.substringBeforeLast('/', "/").ifBlank { "/" }
                         val albumGuess = parentFolder.trim('/').substringAfterLast('/', "WebDAV 曲库").ifBlank { "WebDAV 曲库" }
-                        val encodedPath = normalized.split("/").joinToString("/") { Uri.encode(it) }
+                        val encodedPath = normalized.split("/").joinToString("/") { uriCodec.encode(it) }
                         val streamUri = "webdav://${source.id}$encodedPath"
 
                         tracks.add(
@@ -212,7 +213,122 @@ class WebDavScanner @Inject constructor(
     private fun buildInitialTargetUrl(baseHost: String, rootPath: String): String {
         val cleanBase = SourceUrlNormalizer.normalizeHttpBase(baseHost, defaultHttpsPorts = setOf(443, 5006))
         val cleanRoot = rootPath.trim().trimStart('/')
-        return if (cleanRoot.isEmpty()) cleanBase else "$cleanBase/$cleanRoot"
+        if (cleanRoot.isEmpty()) return cleanBase
+        // User-entered base folders may contain spaces, CJK, '#' or '?'. OkHttp would otherwise
+        // treat '#'/'?' as fragment/query delimiters and silently scan the wrong folder. Existing
+        // percent escapes (e.g. pasted from a browser) are preserved to avoid double encoding.
+        return "$cleanBase/${encodePathPreservingEscapes(cleanRoot)}"
+    }
+
+    /**
+     * Resolves a PROPFIND href to a decoded absolute server path.
+     * Handles absolute URLs, absolute paths, relative references (resolved against [currentDir]),
+     * XML entities and percent-encoded '#'/'?' inside file names.
+     */
+    private fun resolveEntryPath(rawHref: String, currentDir: String): String? {
+        val href = decodeXmlEntities(rawHref.trim())
+        if (href.isEmpty()) return null
+        val isAbsoluteUrl = href.startsWith("http://", ignoreCase = true) ||
+            href.startsWith("https://", ignoreCase = true)
+        val encodedPath = if (isAbsoluteUrl) {
+            // Extract the encoded path BEFORE percent-decoding: a %23 ('#') or %3F ('?') in a
+            // file name must stay part of the path instead of becoming a fragment/query delimiter.
+            uriCodec.encodedPathOf(href)
+        } else {
+            href.substringBefore('?').substringBefore('#')
+        }
+        val decodedPath = uriCodec.decode(encodedPath)
+        if (decodedPath.isEmpty()) return null
+        val absolute = when {
+            isAbsoluteUrl -> decodedPath
+            decodedPath.startsWith("/") -> decodedPath
+            else -> {
+                val base = if (currentDir.startsWith("/")) currentDir else "/$currentDir"
+                val baseWithSlash = if (base.endsWith("/")) base else "$base/"
+                baseWithSlash + decodedPath
+            }
+        }
+        return normalizeWebDavPath(absolute)
+    }
+
+    private fun normalizeWebDavPath(path: String): String {
+        val segments = ArrayList<String>()
+        for (segment in path.split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                else -> segments.add(segment)
+            }
+        }
+        val trailingSlash = path.endsWith("/") || path.endsWith("/.") || path.endsWith("/..") || segments.isEmpty()
+        val joined = segments.joinToString("/")
+        return if (trailingSlash && joined.isNotEmpty()) "/$joined/" else "/$joined"
+    }
+
+    private fun encodePathPreservingEscapes(path: String): String =
+        path.split("/").joinToString("/") { segment ->
+            if (segment.isEmpty()) return@joinToString ""
+            val out = StringBuilder()
+            var literalStart = 0
+            var i = 0
+            while (i < segment.length) {
+                if (segment[i] == '%' && i + 2 < segment.length &&
+                    isHexDigit(segment[i + 1]) && isHexDigit(segment[i + 2])
+                ) {
+                    if (literalStart < i) out.append(uriCodec.encode(segment.substring(literalStart, i)))
+                    out.append(segment, i, i + 3)
+                    i += 3
+                    literalStart = i
+                } else {
+                    i++
+                }
+            }
+            if (literalStart < segment.length) out.append(uriCodec.encode(segment.substring(literalStart)))
+            out.toString()
+        }
+
+    private fun isHexDigit(c: Char): Boolean =
+        c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
+    private fun decodeXmlEntities(value: String): String {
+        if ('&' !in value) return value
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '&') {
+                val end = value.indexOf(';', i + 1)
+                if (end > i + 1 && end - i <= 12) {
+                    val decoded = decodeXmlEntity(value.substring(i + 1, end))
+                    if (decoded != null) {
+                        out.append(decoded)
+                        i = end + 1
+                        continue
+                    }
+                }
+            }
+            out.append(c)
+            i++
+        }
+        return out.toString()
+    }
+
+    private fun decodeXmlEntity(entity: String): String? {
+        when (entity) {
+            "amp" -> return "&"
+            "lt" -> return "<"
+            "gt" -> return ">"
+            "quot" -> return "\""
+            "apos" -> return "'"
+        }
+        if (!entity.startsWith("#")) return null
+        val codePoint = if (entity.startsWith("#x", ignoreCase = true)) {
+            entity.substring(2).toIntOrNull(16)
+        } else {
+            entity.substring(1).toIntOrNull()
+        } ?: return null
+        if (!Character.isValidCodePoint(codePoint)) return null
+        return String(Character.toChars(codePoint))
     }
 
     private fun buildOrigin(url: okhttp3.HttpUrl): String {
@@ -221,7 +337,7 @@ class WebDavScanner @Inject constructor(
     }
 
     private fun buildUrlFromOrigin(origin: String, decodedPath: String): String {
-        val encodedPath = decodedPath.split("/").joinToString("/") { Uri.encode(it) }
+        val encodedPath = decodedPath.split("/").joinToString("/") { uriCodec.encode(it) }
         val normalized = if (encodedPath.startsWith("/")) encodedPath else "/$encodedPath"
         return "$origin$normalized"
     }
@@ -244,4 +360,20 @@ class WebDavScanner @Inject constructor(
         private const val HEADER_PROBE_BYTES = 65_536
         private const val HEADER_RANGE = "bytes=0-65535"
     }
+}
+
+/**
+ * Small abstraction over the Android [Uri] codec so the WebDAV scanner's pure path logic can be
+ * exercised by local JVM tests, where android.net.Uri is not implemented.
+ */
+internal interface WebDavUriCodec {
+    fun decode(value: String): String
+    fun encode(value: String): String
+    fun encodedPathOf(absoluteUrl: String): String
+}
+
+private object AndroidWebDavUriCodec : WebDavUriCodec {
+    override fun decode(value: String): String = Uri.decode(value)
+    override fun encode(value: String): String = Uri.encode(value)
+    override fun encodedPathOf(absoluteUrl: String): String = Uri.parse(absoluteUrl).encodedPath.orEmpty()
 }

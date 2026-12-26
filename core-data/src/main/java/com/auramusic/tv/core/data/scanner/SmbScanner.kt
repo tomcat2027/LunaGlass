@@ -40,9 +40,9 @@ class SmbScanner @Inject constructor() {
                     val session = c.authenticate(auth)
                     session.use { s ->
                         val shareName = source.shareOrRootPath.trim('/').substringBefore('/')
-                        val share = s.connectShare(shareName) as? DiskShare
-                            ?: error("无法挂载共享目录: $shareName")
-                        share.use {
+                        val rawShare = s.connectShare(shareName)
+                        rawShare.use {
+                            if (it !is DiskShare) error("无法挂载共享目录: $shareName")
                             "SMB 连接成功（共享目录: $shareName）"
                         }
                     }
@@ -71,8 +71,9 @@ class SmbScanner @Inject constructor() {
                     AuthenticationContext(source.username, source.password.toCharArray(), source.domain)
                 }
                 c.authenticate(auth).use { session ->
-                    val share = session.connectShare(shareName) as? DiskShare ?: return@withContext emptyList()
-                    share.use { diskShare ->
+                    val rawShare = session.connectShare(shareName)
+                    rawShare.use { share ->
+                        val diskShare = share as? DiskShare ?: return@withContext emptyList()
                         walkSmbFolder(
                             source = source,
                             share = diskShare,

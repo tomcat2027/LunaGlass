@@ -69,6 +69,12 @@ class AuraPlaybackEngine @Inject constructor(
     val beatProcessor = LowFreqBeatProcessor()
     private val effectController = AcousticEffectController()
 
+    /**
+     * Test seam: local JVM tests replace MediaItem creation to avoid the Android Uri stub.
+     * Production always builds the real MediaItem (URI + artwork key + metadata).
+     */
+    internal var mediaItemFactory: (AudioTrack) -> MediaItem = { it.toMediaItem() }
+
     private val _playbackState = MutableStateFlow(PlaybackState(volumePercent = readSystemVolumePercent()))
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
@@ -187,7 +193,14 @@ class AuraPlaybackEngine @Inject constructor(
                 else ->
                     "无法播放《${failedTrack?.title ?: "未知曲目"}》，已自动跳过"
             }
-            _errorEvents.tryEmit(PlaybackErrorEvent(message = msg, skippedTrackTitle = failedTrack?.title))
+            // Only report a skipped title when we actually advanced; on the final pause the
+            // track was not skipped (telemetry keys off this field).
+            _errorEvents.tryEmit(
+                PlaybackErrorEvent(
+                    message = msg,
+                    skippedTrackTitle = if (skip) failedTrack?.title else null
+                )
+            )
 
             if (skip) {
                 exoPlayer.seekToNextMediaItem()
@@ -201,22 +214,30 @@ class AuraPlaybackEngine @Inject constructor(
     fun setQueueAndPlay(tracks: List<AudioTrack>, startIndex: Int = 0, startPositionMs: Long = 0L, autoPlay: Boolean = true) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        val current = tracks[safeIndex]
+        // A restored/seek position may be stale or negative. Keep it inside the track so the
+        // player and the UI state never start at an invalid position. Unknown duration (0) only
+        // clamps the lower bound, preserving a valid forward seek.
+        val safePositionMs = if (current.durationMs > 0L) {
+            startPositionMs.coerceIn(0L, current.durationMs)
+        } else {
+            startPositionMs.coerceAtLeast(0L)
+        }
         consecutiveErrors = 0
         currentQueue = tracks.toMutableList()
 
-        val mediaItems = tracks.map { it.toMediaItem() }
-        exoPlayer.setMediaItems(mediaItems, safeIndex, startPositionMs)
+        val mediaItems = tracks.map { mediaItemFactory(it) }
+        exoPlayer.setMediaItems(mediaItems, safeIndex, safePositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = autoPlay
 
-        val current = tracks[safeIndex]
         applyReplayGainFor(current)
         _playbackState.update {
             it.copy(
                 queue = tracks.toList(),
                 currentIndex = safeIndex,
                 currentTrack = current,
-                positionMs = startPositionMs,
+                positionMs = safePositionMs,
                 durationMs = current.durationMs
             )
         }
@@ -229,7 +250,7 @@ class AuraPlaybackEngine @Inject constructor(
         }
         val insertIdx = (exoPlayer.currentMediaItemIndex + 1).coerceAtMost(currentQueue.size)
         currentQueue.add(insertIdx, track)
-        exoPlayer.addMediaItem(insertIdx, track.toMediaItem())
+        exoPlayer.addMediaItem(insertIdx, mediaItemFactory(track))
         _playbackState.update { it.copy(queue = currentQueue.toList()) }
     }
 
@@ -250,7 +271,25 @@ class AuraPlaybackEngine @Inject constructor(
         if (index !in currentQueue.indices) return
         currentQueue.removeAt(index)
         exoPlayer.removeMediaItem(index)
-        val newIdx = exoPlayer.currentMediaItemIndex
+        if (currentQueue.isEmpty()) {
+            // ExoPlayer reports currentMediaItemIndex=0 for an empty playlist; align the terminal
+            // state with clearQueue instead of leaving a phantom index/duration and a live ticker.
+            ticker?.cancel()
+            ticker = null
+            _playbackState.update {
+                it.copy(
+                    queue = emptyList(),
+                    currentIndex = -1,
+                    currentTrack = null,
+                    isPlaying = false,
+                    isBuffering = false,
+                    positionMs = 0L,
+                    durationMs = 0L
+                )
+            }
+            return
+        }
+        val newIdx = exoPlayer.currentMediaItemIndex.coerceIn(0, currentQueue.lastIndex)
         _playbackState.update {
             it.copy(
                 queue = currentQueue.toList(),
@@ -261,10 +300,20 @@ class AuraPlaybackEngine @Inject constructor(
     }
 
     fun clearQueue() {
+        ticker?.cancel()
+        ticker = null
         currentQueue.clear()
         exoPlayer.clearMediaItems()
         _playbackState.update {
-            it.copy(queue = emptyList(), currentIndex = -1, currentTrack = null, isPlaying = false, positionMs = 0L, durationMs = 0L)
+            it.copy(
+                queue = emptyList(),
+                currentIndex = -1,
+                currentTrack = null,
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = 0L,
+                durationMs = 0L
+            )
         }
     }
 
@@ -298,7 +347,14 @@ class AuraPlaybackEngine @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceIn(0L, _playbackState.value.durationMs.coerceAtLeast(0L))
+        val durationMs = _playbackState.value.durationMs
+        // When the duration is still unknown (e.g. a WebDAV track before metadata arrives) a
+        // seek must not be collapsed to 0; only the lower bound is enforced.
+        val clamped = if (durationMs > 0L) {
+            positionMs.coerceIn(0L, durationMs)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
         exoPlayer.seekTo(clamped)
         _playbackState.update { it.copy(positionMs = clamped) }
     }
@@ -443,7 +499,7 @@ class AuraPlaybackEngine @Inject constructor(
  * Routes smb:// to SmbDataSource, webdav:// to WebDavDataSource, and everything else to DefaultDataSource.
  */
 @UnstableApi
-private class RoutingDataSource(
+internal class RoutingDataSource(
     private val defaultFactory: DataSource.Factory,
     private val smbFactory: () -> DataSource,
     private val webDavFactory: () -> DataSource

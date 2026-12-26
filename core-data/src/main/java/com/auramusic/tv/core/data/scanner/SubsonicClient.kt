@@ -1,5 +1,6 @@
 package com.auramusic.tv.core.data.scanner
 
+import android.util.Log
 import com.auramusic.tv.core.audio.model.SourceType
 import com.auramusic.tv.core.data.db.SourceEntity
 import com.auramusic.tv.core.data.db.TrackEntity
@@ -7,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -28,6 +30,16 @@ class SubsonicClient @Inject constructor(
     private val okHttpClient: OkHttpClient
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Warning sink for albums that are skipped during sync. The default logs through Android's
+     * Log (wrapped so local JVM tests, where Log is a throwing stub, never break the sync).
+     */
+    internal var logWarning: (message: String, error: Throwable?) -> Unit = { message, error ->
+        runCatching {
+            if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message)
+        }
+    }
 
     private fun buildUrl(
         source: SourceEntity,
@@ -61,14 +73,12 @@ class SubsonicClient @Inject constructor(
                 okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val body = resp.body?.string().orEmpty()
-                    val root = json.parseToJsonElement(body).jsonObject["subsonic-response"]?.jsonObject
-                        ?: error("响应不是有效的 Subsonic/Navidrome JSON")
-                    val status = root["status"]?.jsonPrimitive?.content
+                    val root = parseEnvelope(body)
+                    val status = root["status"]?.jsonPrimitive?.contentOrNull
                     if (status == "ok") {
-                        "连接成功（${root["type"]?.jsonPrimitive?.content ?: "Subsonic"} ${root["serverVersion"]?.jsonPrimitive?.content.orEmpty()}）"
+                        "连接成功（${root["type"]?.jsonPrimitive?.contentOrNull ?: "Subsonic"} ${root["serverVersion"]?.jsonPrimitive?.contentOrNull.orEmpty()}）"
                     } else {
-                        val errMsg = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "用户名或密码错误"
-                        error(errMsg)
+                        error(root.apiErrorMessage() ?: "用户名或密码错误")
                     }
                 }
             }
@@ -97,9 +107,9 @@ class SubsonicClient @Inject constructor(
                 if (!it.isSuccessful) error("Subsonic HTTP ${it.code}")
                 it.body?.string().orEmpty()
             }
-            val albums = json.parseToJsonElement(body)
-                .jsonObject["subsonic-response"]?.jsonObject
-                ?.get("albumList2")?.jsonObject
+            val listRoot = parseEnvelope(body)
+            if (listRoot.isFailedStatus()) error(listRoot.apiErrorMessage() ?: "Subsonic 请求失败")
+            val albums = listRoot["albumList2"]?.jsonObject
                 ?.get("album")?.jsonArray
                 ?: break
 
@@ -108,22 +118,54 @@ class SubsonicClient @Inject constructor(
             val before = seenAlbums.size
             for (albumElem in albums) {
                 val albumObj = albumElem.jsonObject
-                val albumId = albumObj["id"]?.jsonPrimitive?.content ?: continue
+                val albumId = albumObj["id"]?.jsonPrimitive?.contentOrNull ?: continue
                 if (!seenAlbums.add(albumId)) continue
-                val albumName = albumObj["name"]?.jsonPrimitive?.content ?: "未知专辑"
+                val albumName = albumObj["name"]?.jsonPrimitive?.contentOrNull ?: "未知专辑"
                 onProgress(tracks.size, albumName)
 
                 val detailUrl = buildUrl(source, "getAlbum", mapOf("id" to albumId))
-                val detailResp = okHttpClient.newCall(Request.Builder().url(detailUrl).build()).execute()
-                val songs = json.parseToJsonElement(detailResp.body?.string().orEmpty())
-                    .jsonObject["subsonic-response"]?.jsonObject
-                    ?.get("album")?.jsonObject
+                val detailBody = okHttpClient.newCall(Request.Builder().url(detailUrl).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        logWarning("Skipping album $albumId: HTTP ${resp.code}", null)
+                        return@use null
+                    }
+                    resp.body?.string().orEmpty()
+                } ?: continue
+                // One malformed/truncated album detail must not abort the whole library sync.
+                val detailRoot = try {
+                    parseEnvelope(detailBody)
+                } catch (e: Exception) {
+                    logWarning("Skipping album $albumId: malformed getAlbum response", e)
+                    continue
+                }
+                if (detailRoot.isFailedStatus()) {
+                    logWarning(
+                        "Skipping album $albumId: ${detailRoot.apiErrorMessage() ?: "request failed"}",
+                        null
+                    )
+                    continue
+                }
+                val songs = detailRoot["album"]?.jsonObject
                     ?.get("song")?.jsonArray
-                    ?: continue
+                if (songs == null) {
+                    logWarning("Skipping album $albumId: missing album.song", null)
+                    continue
+                }
 
                 for (songElem in songs) {
-                    val s = songElem.jsonObject
-                    tracks.add(mapSong(source, s))
+                    val s = try {
+                        songElem.jsonObject
+                    } catch (e: Exception) {
+                        logWarning("Skipping malformed song entry in album $albumId", e)
+                        continue
+                    }
+                    val track = try {
+                        mapSong(source, s)
+                    } catch (e: Exception) {
+                        logWarning("Skipping malformed song entry in album $albumId", e)
+                        continue
+                    }
+                    tracks.add(track)
                 }
             }
 
@@ -135,10 +177,10 @@ class SubsonicClient @Inject constructor(
     }
 
     private fun mapSong(source: SourceEntity, song: JsonObject): TrackEntity {
-        val songId = song["id"]?.jsonPrimitive?.content.orEmpty()
-        val path = song["path"]?.jsonPrimitive?.content ?: "/$songId"
-        val parentFolder = path.substringBeforeLast("/", "/")
-        val coverArtId = song["coverArt"]?.jsonPrimitive?.content
+        val songId = song["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val path = song["path"]?.jsonPrimitive?.contentOrNull ?: "/$songId"
+        val parentFolder = path.substringBeforeLast("/", "/").ifBlank { "/" }
+        val coverArtId = song["coverArt"]?.jsonPrimitive?.contentOrNull
 
         val streamUrl = buildUrl(source, "stream", mapOf("id" to songId))
         val coverUrl = coverArtId?.let { buildUrl(source, "getCoverArt", mapOf("id" to it, "size" to "1024")) }
@@ -150,12 +192,12 @@ class SubsonicClient @Inject constructor(
             filePath = path,
             parentFolder = parentFolder,
             streamUri = streamUrl,
-            title = song["title"]?.jsonPrimitive?.content ?: "未知曲目",
-            artist = song["artist"]?.jsonPrimitive?.content ?: "未知艺术家",
-            album = song["album"]?.jsonPrimitive?.content ?: "未知专辑",
+            title = song["title"]?.jsonPrimitive?.contentOrNull ?: "未知曲目",
+            artist = song["artist"]?.jsonPrimitive?.contentOrNull ?: "未知艺术家",
+            album = song["album"]?.jsonPrimitive?.contentOrNull ?: "未知专辑",
             durationMs = (song["duration"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L,
             coverUri = coverUrl,
-            codec = song["suffix"]?.jsonPrimitive?.content?.uppercase() ?: "FLAC",
+            codec = song["suffix"]?.jsonPrimitive?.contentOrNull?.uppercase() ?: "FLAC",
             bitDepth = song["bitDepth"]?.jsonPrimitive?.intOrNull ?: 16,
             sampleRateHz = song["samplingRate"]?.jsonPrimitive?.intOrNull ?: 44100,
             tagsEnriched = true
@@ -187,11 +229,11 @@ class SubsonicClient @Inject constructor(
                     val firstObj = list.firstOrNull()?.jsonObject ?: return@use null
                     val lines = firstObj["line"]?.jsonArray ?: return@use null
                     if (lines.isEmpty()) return@use null
-                    val synced = firstObj["synced"]?.jsonPrimitive?.content == "true"
+                    val synced = firstObj["synced"]?.jsonPrimitive?.contentOrNull == "true"
                     val sb = StringBuilder()
                     for (lineElem in lines) {
                         val obj = lineElem.jsonObject
-                        val text = obj["value"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        val text = obj["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                         if (text.isEmpty()) continue
                         val startMs = obj["start"]?.jsonPrimitive?.longOrNull
                         if (synced && startMs != null && startMs >= 0L) {
@@ -224,13 +266,26 @@ class SubsonicClient @Inject constructor(
                     .jsonObject["subsonic-response"]?.jsonObject
                     ?.get("lyrics")?.jsonObject
                     ?: return@use null
-                lyricsObj["value"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
+                lyricsObj["value"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
             }
         }.getOrNull()
     }
+
+    /** Parses the standard Subsonic envelope; throws a readable error when the payload is not one. */
+    private fun parseEnvelope(body: String): JsonObject =
+        json.parseToJsonElement(body).jsonObject["subsonic-response"]?.jsonObject
+            ?: error("响应不是有效的 Subsonic/Navidrome JSON")
+
+    private fun JsonObject.isFailedStatus(): Boolean =
+        this["status"]?.jsonPrimitive?.contentOrNull == "failed"
+
+    private fun JsonObject.apiErrorMessage(): String? =
+        this["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
 
     private fun md5(input: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
     }
 }
+
+private const val TAG = "SubsonicClient"

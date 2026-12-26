@@ -11,7 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -35,6 +40,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
+import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.auramusic.tv.core.audio.engine.AuraPlaybackEngine
 import com.auramusic.tv.core.audio.model.SourceType
@@ -310,7 +316,7 @@ private fun AuraMusicRoot(
     val updateState by updateManager.state.collectAsState()
     LaunchedEffect(updateState) {
         val avail = updateState as? UpdateUiState.Available ?: return@LaunchedEffect
-        if (selectedTab != TopNavTab.SETTINGS) {
+        if (!avail.isForced && selectedTab != TopNavTab.SETTINGS) {
             showToast("发现新版本 v${avail.manifest.versionName}，可前往「设置 → 手机遥控与关于」升级", 4500L)
         }
     }
@@ -495,6 +501,48 @@ private fun AuraMusicRoot(
                     style = LocalAuraTypography.current.listTitle,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                 )
+            }
+        }
+    }
+
+    RequiredUpdateDialog(updateState, updateManager)
+}
+
+@Composable
+private fun RequiredUpdateDialog(state: UpdateUiState, manager: AppUpdateManager) {
+    val manifest = manager.requiredUpdate(state) ?: return
+    val scope = rememberCoroutineScope()
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+    ) {
+        GlassSurface(style = GlassStyle.Drawer) {
+            Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("请更新至 v${manifest.versionName} 后继续使用", style = LocalAuraTypography.current.listTitle)
+                if (state is UpdateUiState.Downloading) {
+                    Text("正在下载：${state.progressPercent}%")
+                } else {
+                    val focus = remember { FocusRequester() }
+                    if (state is UpdateUiState.Error) Text(state.message, maxLines = 3)
+                    if (state is UpdateUiState.ReadyToInstall) Text("请允许安装应用，并在系统提示时确认安装。")
+                    Button(
+                        modifier = Modifier.focusRequester(focus),
+                        onClick = {
+                            if (state is UpdateUiState.ReadyToInstall) {
+                                manager.launchSystemInstaller(state.apkFile)
+                            } else {
+                                scope.launch { manager.downloadAndInstall(manifest) }
+                            }
+                        }
+                    ) {
+                        Text(when (state) {
+                            is UpdateUiState.ReadyToInstall -> "立即安装"
+                            is UpdateUiState.Error -> "重新下载"
+                            else -> "立即更新"
+                        })
+                    }
+                    LaunchedEffect(state) { focus.requestFocus() }
+                }
             }
         }
     }
