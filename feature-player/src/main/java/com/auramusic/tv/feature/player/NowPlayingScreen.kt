@@ -1,6 +1,9 @@
 package com.auramusic.tv.feature.player
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import kotlin.math.sin
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -164,6 +167,22 @@ fun NowPlayingScreen(
         label = "immersiveCoverOffsetY"
     )
 
+    // Read phase inside graphicsLayer so the drift never recomposes the player.
+    val drift = if (isImmersive) {
+        val phase = remember { Animatable(0f) }
+        LaunchedEffect(phase) {
+            while (true) {
+                phase.animateTo(1f, tween(60_000, easing = LinearEasing))
+                phase.snapTo(0f)
+            }
+        }
+        Modifier.graphicsLayer {
+            val angle = phase.value * (2 * Math.PI)
+            translationX = 6.dp.toPx() * sin(angle).toFloat()
+            translationY = 6.dp.toPx() * sin(2 * angle).toFloat()
+        }
+    } else Modifier
+
     val glowEnabled = settings.beatGlowEnabled && !performanceMode
     AmbientBackground(palette = palette) {
         Box(
@@ -218,6 +237,7 @@ fun NowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(drift)
                     .focusProperties { canFocus = !isDrawerOpen }
                     .padding(horizontal = AuraDimens.SafeHorizontal, vertical = AuraDimens.SafeVertical)
             ) {
@@ -492,6 +512,7 @@ fun NowPlayingScreen(
                     onLockPreset = viewModel::lockAcousticPreset,
                     onCycleSleep = viewModel::cycleSleepTimer,
                     onCycleImmersive = viewModel::cycleImmersiveTimeout,
+                    onCycleReplayGain = viewModel::cycleReplayGain,
                     onToggleBeatGlow = viewModel::toggleBeatGlow
                 )
             }

@@ -208,6 +208,33 @@ class AuraWebServer @Inject constructor(
                         call.respond(LibrarySearchResponse(tracks))
                     }
 
+                    for (kind in listOf("albums", "artists", "folders", "tracks")) {
+                        get("/api/library/$kind") {
+                            if (!isAuthorized(call)) return@get call.respond(HttpStatusCode.Unauthorized)
+                            val query = call.request.queryParameters
+                            val rows = repository.visibleLibraryRows().filter { row ->
+                                (query["sourceId"]?.let { it == row.sourceId } ?: true) &&
+                                    (query["album"]?.let { it == row.album } ?: true) &&
+                                    (query["artist"]?.let { it == row.artist } ?: true) &&
+                                    (query["folder"]?.let { it == row.parentFolder } ?: true)
+                            }
+                            if (kind == "tracks") {
+                                call.respond(rows.map { BrowseTrack(it.id, it.title, it.artist, it.album, it.durationMs) })
+                            } else {
+                                val counts = rows.groupingBy {
+                                    when (kind) {
+                                        "albums" -> it.album to it.sourceId
+                                        "folders" -> it.parentFolder to it.sourceId
+                                        else -> it.artist to null
+                                    }
+                                }.eachCount()
+                                call.respond(counts.map { (key, count) ->
+                                    BrowseGroup(key.first, key.second, count)
+                                }.sortedBy { it.name.lowercase() })
+                            }
+                        }
+                    }
+
                     // Sources CRUD & Test Connection
                     get("/api/sources") {
                         if (!isAuthorized(call)) return@get call.respond(HttpStatusCode.Unauthorized)
@@ -301,6 +328,14 @@ class AuraWebServer @Inject constructor(
                 "seek" -> cmd.positionMs?.let { playbackEngine.seekTo(it) }
                 "volume" -> cmd.volumePercent?.let { playbackEngine.setVolumePercent(it) }
                 "immersive" -> _remoteImmersiveToggle.tryEmit(Unit)
+                "playTracks", "enqueueTracks" -> {
+                    if (cmd.trackIds.isEmpty()) return@withContext
+                    val visible = repository.allPlayableTracksFlow.first().associateBy { it.id }
+                    val selected = cmd.trackIds.distinct().mapNotNull(visible::get)
+                    if (selected.isEmpty()) return@withContext
+                    if (cmd.action == "playTracks") playbackEngine.setQueueAndPlay(selected, 0)
+                    else playbackEngine.enqueueGroupNext(selected)
+                }
                 "playTrack" -> cmd.trackId?.let { id ->
                     val all = repository.allPlayableTracksFlow.first()
                     val idx = all.indexOfFirst { it.id == id }

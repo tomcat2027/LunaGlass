@@ -34,10 +34,11 @@ android {
 
     defaultConfig {
         applicationId = "com.lunaglass.tv"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 118
-        versionName = "1.1.8-4k"
+        versionCode = 120
+        versionName = "1.2.0-4k"
 
         val updateUrls = configProp("updateManifestUrls", "lunaglass.updateManifestUrls",
             "LUNAGLASS_UPDATE_MANIFEST_URLS", "https://mymusic.enlibb.cn/latest.json")
@@ -116,6 +117,10 @@ android {
 }
 
 dependencies {
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
     implementation(project(":core-design"))
     implementation(project(":core-audio"))
     implementation(project(":core-data"))

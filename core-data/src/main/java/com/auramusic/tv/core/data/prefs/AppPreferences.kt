@@ -1,5 +1,7 @@
 package com.auramusic.tv.core.data.prefs
 
+import com.auramusic.tv.core.audio.model.ReplayGainMode
+import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -19,6 +21,12 @@ import javax.inject.Singleton
 
 private val Context.auraDataStore by preferencesDataStore(name = "aura_music_prefs")
 
+internal inline fun resolvePerformanceMode(saved: Boolean?, detect: () -> Boolean): Boolean =
+    saved ?: detect()
+
+internal fun defaultPerformanceMode(lowRam: Boolean, totalBytes: Long): Boolean =
+    lowRam || totalBytes in 1L..(2L * 1024 * 1024 * 1024)
+
 data class UserSettings(
     val hasCompletedOnboarding: Boolean = false,
     val performanceMode: Boolean = false,
@@ -26,7 +34,7 @@ data class UserSettings(
     val beatGlowEnabled: Boolean = true,
     val lyricOffsetMs: Long = 0L,
     val acousticPreset: AcousticPreset = AcousticPreset.ORIGINAL,
-    val replayGainEnabled: Boolean = true,
+    val replayGainEnabled: Boolean = false,
     val hiResPassthrough: Boolean = false,
     val gaplessEnabled: Boolean = true,
     val cacheLimitMb: Int = 500,
@@ -36,7 +44,8 @@ data class UserSettings(
     val lastQueueTrackIds: List<String> = emptyList(),
     val installId: String = "",
     val telemetryEnabled: Boolean = true,
-    val customUpdateManifestUrl: String = ""
+    val customUpdateManifestUrl: String = "",
+    val replayGainMode: ReplayGainMode = if (replayGainEnabled) ReplayGainMode.TRACK else ReplayGainMode.OFF
 )
 
 @Singleton
@@ -50,6 +59,7 @@ class AppPreferences @Inject constructor(
         val BEAT_GLOW_ENABLED = booleanPreferencesKey("beat_glow_enabled")
         val LYRIC_OFFSET_MS = longPreferencesKey("lyric_offset_ms")
         val ACOUSTIC_PRESET = stringPreferencesKey("acoustic_preset")
+        val GAIN_MODE = stringPreferencesKey("replay_gain_mode")
         val REPLAY_GAIN = booleanPreferencesKey("replay_gain")
         val HIRES_PASSTHROUGH = booleanPreferencesKey("hires_passthrough")
         val GAPLESS = booleanPreferencesKey("gapless")
@@ -63,17 +73,27 @@ class AppPreferences @Inject constructor(
         val CUSTOM_UPDATE_MANIFEST_URL = stringPreferencesKey("custom_update_manifest_url")
     }
 
+    private val devicePerformanceMode by lazy {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return@lazy false
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        defaultPerformanceMode(manager.isLowRamDevice, memory.totalMem)
+    }
+
     val settingsFlow: Flow<UserSettings> = context.auraDataStore.data.map { p ->
+        val mode = ReplayGainMode.entries.find { it.name == p[Keys.GAIN_MODE] }
+            ?: if (p[Keys.REPLAY_GAIN] == true) ReplayGainMode.TRACK else ReplayGainMode.OFF
         UserSettings(
             hasCompletedOnboarding = p[Keys.ONBOARDING_DONE] ?: false,
-            performanceMode = p[Keys.PERFORMANCE_MODE] ?: false,
+            performanceMode = resolvePerformanceMode(p[Keys.PERFORMANCE_MODE]) { devicePerformanceMode },
             immersiveTimeoutSec = p[Keys.IMMERSIVE_TIMEOUT_SEC] ?: 15,
             beatGlowEnabled = p[Keys.BEAT_GLOW_ENABLED] ?: true,
             lyricOffsetMs = p[Keys.LYRIC_OFFSET_MS] ?: 0L,
             acousticPreset = p[Keys.ACOUSTIC_PRESET]
                 ?.let { runCatching { AcousticPreset.valueOf(it) }.getOrNull() }
                 ?: AcousticPreset.ORIGINAL,
-            replayGainEnabled = p[Keys.REPLAY_GAIN] ?: true,
+            replayGainEnabled = mode != ReplayGainMode.OFF,
+            replayGainMode = mode,
             hiResPassthrough = p[Keys.HIRES_PASSTHROUGH] ?: false,
             gaplessEnabled = p[Keys.GAPLESS] ?: true,
             cacheLimitMb = p[Keys.CACHE_LIMIT_MB] ?: 500,
@@ -143,7 +163,14 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setReplayGainEnabled(enabled: Boolean) {
-        context.auraDataStore.edit { it[Keys.REPLAY_GAIN] = enabled }
+        setReplayGainMode(if (enabled) ReplayGainMode.TRACK else ReplayGainMode.OFF)
+    }
+
+    suspend fun setReplayGainMode(mode: ReplayGainMode) {
+        context.auraDataStore.edit {
+            it[Keys.GAIN_MODE] = mode.name
+            it[Keys.REPLAY_GAIN] = mode != ReplayGainMode.OFF
+        }
     }
 
     suspend fun setHiResPassthrough(enabled: Boolean) {

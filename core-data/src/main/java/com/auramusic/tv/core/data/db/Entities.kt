@@ -54,7 +54,10 @@ data class TrackEntity(
     val isFavorite: Boolean = false,
     val isOfflineHidden: Boolean = false,
     val tagsEnriched: Boolean = true,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @androidx.room.ColumnInfo(defaultValue = "0") val clipStartMs: Long = 0,
+    @androidx.room.ColumnInfo(defaultValue = "0") val clipEndMs: Long = 0,
+    val replayGainAlbumDb: Float? = null
 ) {
     fun toAudioTrack(): AudioTrack = AudioTrack(
         id = id,
@@ -73,6 +76,9 @@ data class TrackEntity(
         bitDepth = bitDepth,
         sampleRateHz = sampleRateHz,
         replayGainTrackDb = replayGainTrackDb,
+        clipStartMs = clipStartMs,
+        clipEndMs = clipEndMs,
+        replayGainAlbumDb = replayGainAlbumDb,
         isFavorite = isFavorite
     )
 }

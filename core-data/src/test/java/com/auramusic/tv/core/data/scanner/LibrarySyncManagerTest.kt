@@ -131,12 +131,13 @@ class LibrarySyncManagerTest {
         }
         override suspend fun updateTags(
             id: String, path: String, title: String, artist: String, album: String,
-            duration: Long, depth: Int, rate: Int
+            duration: Long, depth: Int, rate: Int, trackGain: Float?, albumGain: Float?
         ): Int {
             val current = tracks[id] ?: return 0
             if (current.filePath != path || current.tagsEnriched || current.isOfflineHidden) return 0
             tracks[id] = current.copy(
                 title = title, artist = artist, album = album, durationMs = duration,
+                replayGainTrackDb = trackGain, replayGainAlbumDb = albumGain,
                 bitDepth = depth, sampleRateHz = rate, tagsEnriched = true
             )
             return 1

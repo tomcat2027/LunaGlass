@@ -176,6 +176,13 @@ class SubsonicClient @Inject constructor(
         tracks
     }
 
+    internal fun songGain(song: JsonObject, kind: String): Float? {
+        val nested = song["replayGain"] as? JsonObject
+        val key = "REPLAYGAIN_${kind.uppercase()}_GAIN"
+        val value = nested?.get("${kind}Gain") ?: song[key] ?: song[key.lowercase()]
+        return AudioHeaderParser.gain((value as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull)
+    }
+
     private fun mapSong(source: SourceEntity, song: JsonObject): TrackEntity {
         val songId = song["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val path = song["path"]?.jsonPrimitive?.contentOrNull ?: "/$songId"
@@ -192,6 +199,8 @@ class SubsonicClient @Inject constructor(
             filePath = path,
             parentFolder = parentFolder,
             streamUri = streamUrl,
+            replayGainTrackDb = songGain(song, "track"),
+            replayGainAlbumDb = songGain(song, "album"),
             title = song["title"]?.jsonPrimitive?.contentOrNull ?: "未知曲目",
             artist = song["artist"]?.jsonPrimitive?.contentOrNull ?: "未知艺术家",
             album = song["album"]?.jsonPrimitive?.contentOrNull ?: "未知专辑",

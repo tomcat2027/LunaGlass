@@ -14,7 +14,8 @@ data class WsCommand(
     val fromIndex: Int? = null,
     val toIndex: Int? = null,
     val queueIndex: Int? = null,
-    val playlistName: String? = null
+    val playlistName: String? = null,
+    val trackIds: List<String> = emptyList()
 )
 
 @Serializable
@@ -58,4 +59,12 @@ data class LibrarySearchResponse(
 data class GenericOkResponse(
     val ok: Boolean,
     val message: String = ""
+)
+
+@Serializable
+internal data class BrowseGroup(val name: String, val sourceId: String?, val count: Int)
+
+@Serializable
+internal data class BrowseTrack(
+    val id: String, val title: String, val artist: String, val album: String, val durationMs: Long
 )

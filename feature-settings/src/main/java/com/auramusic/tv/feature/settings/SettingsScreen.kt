@@ -527,7 +527,8 @@ fun SettingsScreen(
                                         subtitle = "平滑不同专辑之间的音量落差",
                                         checked = settings.replayGainEnabled,
                                         accentColor = accentColor,
-                                        onToggle = viewModel::toggleReplayGain
+                                        valueOverride = settings.replayGainMode.label,
+                                        onToggle = viewModel::cycleReplayGain
                                     )
                                 }
                                 item {

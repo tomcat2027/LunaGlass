@@ -239,7 +239,7 @@ class LibrarySyncManager @Inject constructor(
                     total += transactionRunner.run {
                         updates.sumOf { t ->
                             trackDao.updateTags(t.id, t.filePath, t.title, t.artist, t.album,
-                                t.durationMs, t.bitDepth, t.sampleRateHz)
+                                t.durationMs, t.bitDepth, t.sampleRateHz, t.replayGainTrackDb, t.replayGainAlbumDb)
                         }
                     }
                 }

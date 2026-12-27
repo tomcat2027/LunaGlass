@@ -127,6 +127,8 @@ class SmbScanner @Inject constructor() {
                             filePath = normalizedPath,
                             parentFolder = normalizedPath.substringBeforeLast("/", "/"),
                             streamUri = streamUri,
+                            replayGainTrackDb = headerMeta.replayGainTrackDb,
+                            replayGainAlbumDb = headerMeta.replayGainAlbumDb,
                             title = headerMeta.title ?: name.substringBeforeLast('.'),
                             artist = headerMeta.artist ?: "未知艺术家",
                             album = headerMeta.album ?: normalizedPath.substringBeforeLast("/", "未知专辑")

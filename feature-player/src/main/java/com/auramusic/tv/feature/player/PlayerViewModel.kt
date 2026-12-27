@@ -261,6 +261,12 @@ class PlayerViewModel @Inject constructor(
         scope.launch { preferences.setAcousticPreset(preset) }
     }
 
+    fun cycleReplayGain() {
+        val mode = settings.value.replayGainMode.next()
+        playbackEngine.setReplayGainMode(mode)
+        scope.launch { preferences.setReplayGainMode(mode) }
+    }
+
     fun toggleBeatGlow() {
         val next = !settings.value.beatGlowEnabled
         playbackEngine.setBeatGlowEnabled(next && !settings.value.performanceMode)

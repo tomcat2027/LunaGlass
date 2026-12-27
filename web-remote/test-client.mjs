@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AuraWsClient,
+  AuraWsClient, browseLibrary, groupCommand,
   deleteSource,
   getAuthToken,
   listSources,
@@ -270,4 +270,51 @@ test('AuraWsClient handles malformed frames, negative progress, backoff, visibil
 
   client.dispose();
   assert.equal(client.send({ action: 'toggle' }), false);
+});
+
+test('browse filters use paired headers and preserve group order', async () => {
+  setupBrowserEnv();
+  const urls = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.headers['X-Aura-Token'], 'fixture');
+    urls.push(url);
+    return { ok: true, json: async () => [] };
+  };
+  for (const kind of ['albums', 'artists', 'folders']) {
+    await browseLibrary(kind, null);
+    assert.equal(urls.at(-1), '/api/library/' + kind);
+    await browseLibrary(kind, { name: '红 & 黑/+', sourceId: 'usb#1' });
+    const url = new URL(urls.at(-1), 'http://tv');
+    assert.equal(url.pathname, '/api/library/tracks');
+    assert.equal(url.searchParams.get(kind.slice(0, -1)), '红 & 黑/+');
+    assert.equal(url.searchParams.get('sourceId'), 'usb#1');
+  }
+  const tracks = [{ id: 'b' }, { id: 'a' }];
+  assert.deepEqual(groupCommand(tracks, true), { action: 'enqueueTracks', trackIds: ['b', 'a'] });
+  assert.deepEqual(groupCommand(tracks, false), { action: 'playTracks', trackIds: ['b', 'a'] });
+  globalThis.fetch = async () => ({ ok: false });
+  await assert.rejects(browseLibrary('artists', null));
+});
+
+test('IP hint follows three failures and clears on recovery', () => {
+  const { timers } = setupBrowserEnv();
+  const hints = [], sockets = [];
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor() { sockets.push(this); }
+    close() {}
+  };
+  const noop = () => {};
+  const client = new AuraWsClient(noop, noop, noop, noop, hint => hints.push(hint));
+  client.connect();
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(hints, []);
+    sockets[i].onclose({ code: 1006 });
+    timers.at(-1).fn();
+  }
+  assert.deepEqual(hints, [true]);
+  sockets.at(-1).onopen();
+  assert.deepEqual(hints, [true, false]);
+  client.dispose();
 });

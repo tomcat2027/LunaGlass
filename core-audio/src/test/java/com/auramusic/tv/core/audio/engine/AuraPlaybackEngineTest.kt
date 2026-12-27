@@ -1,5 +1,6 @@
 package com.auramusic.tv.core.audio.engine
 
+import com.auramusic.tv.core.audio.model.ReplayGainMode
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -812,4 +813,23 @@ class AuraPlaybackEngineTest {
     }
 
     // endregion
+
+    @Test fun gainChangesWithoutPreparingAtTransition() {
+        val h = EngineHarness()
+        h.engine.setReplayGainMode(ReplayGainMode.ALBUM)
+        h.engine.setQueueAndPlay(listOf(track("a").copy(replayGainAlbumDb = -50f), track("b", replayGain = 4f)), 0)
+        assertEquals(0.1f, h.player.volume, 0.001f)
+        h.player.currentIndex = 1
+        h.listener.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        assertEquals(1f, h.player.volume, 0.001f)
+        assertEquals(1, h.player.prepared)
+    }
+
+    @Test fun clipBoundsAndOpenEnd() {
+        val clip = track("a").copy(clipStartMs = 42, clipEndMs = 100).clipConfiguration()
+        assertEquals(42L, clip.startPositionMs)
+        assertEquals(100L, clip.endPositionMs)
+        assertEquals(androidx.media3.common.C.TIME_END_OF_SOURCE, track("b").clipConfiguration().endPositionMs)
+    }
+
 }

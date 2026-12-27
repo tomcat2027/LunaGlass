@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         PlaylistTrackCrossRef::class,
         PlaybackHistoryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AuraDatabase : RoomDatabase() {
@@ -19,4 +19,12 @@ abstract class AuraDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun historyDao(): HistoryDao
+}
+
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE tracks ADD COLUMN clipStartMs INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN clipEndMs INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE tracks ADD COLUMN replayGainAlbumDb REAL")
+    }
 }

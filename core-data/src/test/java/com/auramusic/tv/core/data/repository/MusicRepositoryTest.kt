@@ -833,7 +833,12 @@ class MusicRepositoryTest {
 
     @Test
     fun `addAndScanSource normalizes generates an id emits an event and scans`() = runBlocking {
-        val harness = Harness()
+        // Keep the asynchronous scan from updating lastSyncedAt before checking the initial insert.
+        val inserted = java.util.concurrent.CountDownLatch(1)
+        val harness = Harness(handler = { request ->
+            check(inserted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            response(request, """{"subsonic-response":{"status":"ok","albumList2":{"album":[]}}}""")
+        })
         val event = async(start = CoroutineStart.UNDISPATCHED) {
             harness.repository.sourceAddedEvents.first()
         }
@@ -857,6 +862,7 @@ class MusicRepositoryTest {
         assertEquals("u", persisted.username)
         assertEquals(persisted, harness.backend.sources[persisted.id])
         assertEquals(listOf(persisted), harness.backend.sourceUpserts.toList())
+        inserted.countDown()
 
         val progress = withTimeout(5_000) {
             harness.syncManager.scanProgress.first {

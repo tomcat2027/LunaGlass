@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  AuraWsClient,
+  AuraWsClient, browseLibrary, groupCommand,
+  type BrowseKind, type BrowseGroup, type BrowseTrack,
   deleteSource,
   listSources,
   pingServer,
@@ -26,6 +27,7 @@ function isHttpCover(uri?: string | null): boolean {
 
 export function App() {
   const [tab, setTab] = useState<Tab>('remote');
+  const [ipHint, setIpHint] = useState(false);
   const [connected, setConnected] = useState(false);
   const [authExpired, setAuthExpired] = useState(false);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
@@ -37,6 +39,8 @@ export function App() {
   const [isDraggingVol, setIsDraggingVol] = useState(false);
   const [dragVol, setDragVol] = useState(50);
 
+  const [kind, setKind] = useState<BrowseKind | null>('albums');
+  const [group, setGroup] = useState<BrowseGroup | null>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<AudioTrack[]>([]);
   const [loadingLib, setLoadingLib] = useState(false);
@@ -82,7 +86,7 @@ export function App() {
         setConnected(isConn);
         if (isConn) setAuthExpired(false);
       },
-      () => setAuthExpired(true)
+      () => setAuthExpired(true), setIpHint
     );
     wsRef.current = client;
     client.connect();
@@ -95,7 +99,7 @@ export function App() {
 
   // Debounced library search
   useEffect(() => {
-    if (tab !== 'library') return;
+    if (tab !== 'library' || kind) return;
     const controller = new AbortController();
     setLoadingLib(true);
     const timer = window.setTimeout(() => {
@@ -109,7 +113,7 @@ export function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [tab, query]);
+  }, [tab, query, kind]);
 
   useEffect(() => {
     if (tab === 'sources') {
@@ -276,7 +280,7 @@ export function App() {
               ? '✕ 配对码已失效，请重新扫描电视二维码'
               : connected
                 ? '● 已连接客厅电视'
-                : '○ 正在重连客厅电视...'}
+                : ipHint ? '电视 IP 可能已更换，请重新扫描电视上的二维码' : '○ 正在重连客厅电视...'}
           </div>
         </div>
         {savedSources.length === 0 && tab !== 'sources' && (
@@ -432,6 +436,16 @@ export function App() {
 
       {tab === 'library' && (
         <main style={{ padding: '4px 16px 16px', maxWidth: '560px', margin: '0 auto' }}>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+            {(['albums', 'artists', 'folders', null] as const).map((key, i) =>
+              <button key={i} aria-pressed={kind === key}
+                style={{ ...pillBtn, flex: 1, padding: '10px 0', background: kind === key ? '#34579a' : 'transparent' }}
+                onClick={() => { setKind(key); setGroup(null); }}>
+                {['专辑', '艺术家', '文件夹', '搜索'][i]}
+              </button>)}
+          </div>
+          {kind ? <Browser key={JSON.stringify([kind, group, connected, scan?.isScanning])} kind={kind}
+            group={group} select={setGroup} send={send} sources={savedSources} /> : <>
           <input
             type="search"
             placeholder="搜索歌名、歌手、专辑..."
@@ -465,6 +479,7 @@ export function App() {
               </button>
             </div>
           ))}
+          </>}
         </main>
       )}
 
@@ -616,7 +631,7 @@ export function App() {
       <nav class="aura-nav">
         {([
           ['remote', '遥控'],
-          ['library', '曲库'],
+          ['library', '浏览'],
           ['queue', '队列'],
           ['sources', '音源']
         ] as [Tab, string][]).map(([key, label]) => {
@@ -708,3 +723,61 @@ const inputStyle = {
   fontSize: '16px',
   boxSizing: 'border-box' as const
 };
+
+function Browser({ kind, group, select, send, sources }: {
+  kind: BrowseKind;
+  group: BrowseGroup | null;
+  select: (group: BrowseGroup | null) => void;
+  send: (command: Record<string, unknown>, message: string) => void;
+  sources: SavedSource[];
+}) {
+  const [rows, setRows] = useState<(BrowseTrack | BrowseGroup)[] | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError(false);
+    browseLibrary(kind, group, controller.signal).then(data => {
+      if (!controller.signal.aborted) setRows(data);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [kind, group, retry]);
+
+  const tracks = rows?.filter((row): row is BrowseTrack => 'id' in row) ?? [];
+  const rowStyle = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '14px 4px',
+    color: 'inherit', background: 'none', border: 0, borderBottom: '1px solid #ffffff18' };
+  const titleStyle = { flex: 1, minWidth: 0, textAlign: 'left', overflowWrap: 'anywhere' } as const;
+  return <>
+    {group && <div style={{ marginBottom: 12 }}>
+      <button style={pillBtn} onClick={() => select(null)}>‹ 返回</button>
+      <h3 style={{ overflowWrap: 'anywhere' }}>{group.name || '未命名'}</h3>
+      {tracks.length > 0 && <div style={{ display: 'flex', gap: 8 }}>
+        <button style={{ ...pillBtn, background: '#34579a' }}
+          onClick={() => send(groupCommand(tracks, false), '开始播放')}>
+          ▶ {kind === 'albums' ? '整张播放' : '全部播放'} · {tracks.length} 首
+        </button>
+        <button style={pillBtn} onClick={() => send(groupCommand(tracks, true), '已加入下一首')}>
+          + {kind === 'albums' ? '整张插队' : '全部插队'}
+        </button>
+      </div>}
+    </div>}
+    {error ? <button style={pillBtn} onClick={() => setRetry(retry + 1)}>读取失败，点击重试</button>
+      : !rows ? <p>正在读取曲库…</p> : !rows.length ? <p>暂无曲目，请在「音源」中添加或扫描曲库。</p>
+      : rows.map(row => 'id' in row ?
+        <div key={row.id} style={rowStyle}>
+          <button style={{ ...titleStyle, background: 'none', color: 'inherit', border: 0 }}
+            onClick={() => send({ action: 'playTrack', trackId: row.id }, '正在播放')}>
+            {row.title}<br/><small style={{ opacity: 0.65 }}>{row.artist} · {formatMs(row.durationMs)}</small>
+          </button>
+          <button style={pillBtn} onClick={() => send({ action: 'enqueueNext', trackId: row.id }, '已插队')}>+ 下一首</button>
+        </div> :
+        <button key={JSON.stringify(row)} style={rowStyle} onClick={() => select(row)}>
+          <span style={titleStyle}>{row.name || '未命名'}
+            {row.sourceId && <small style={{ display: 'block', opacity: 0.6 }}>
+              {sources.find(s => s.id === row.sourceId)?.name}
+            </small>}
+          </span>
+          <span style={{ opacity: 0.65 }}>{row.count} 首　›</span>
+        </button>)}
+  </>;
+}

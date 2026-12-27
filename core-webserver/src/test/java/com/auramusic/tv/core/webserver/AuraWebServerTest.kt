@@ -378,6 +378,10 @@ class AuraWebServerTest {
                     }
                     null
                 }
+                "addMediaItems" -> {
+                    mediaIds.addAll(a[0] as Int, (a[1] as List<*>).map { (it as MediaItem).mediaId })
+                    null
+                }
                 "addMediaItem" -> {
                     if (a.size == 2) mediaIds.add(a[0] as Int, (a[1] as MediaItem).mediaId)
                     null
@@ -559,6 +563,7 @@ class AuraWebServerTest {
                 "trackDao",
                 proxy(TrackDao::class.java) { name, args ->
                     when (name) {
+                        "observeVisibleTracks" -> MutableStateFlow(dbTracks.values.filterNot { it.isOfflineHidden })
                         "getTrackById" -> dbTracks[args[0] as String]
                         else -> error("unexpected TrackDao.$name")
                     }
@@ -798,5 +803,49 @@ class AuraWebServerTest {
     }
 
     // endregion
+
+
+    @Test fun browseRequiresAuthAndFiltersVisibleTracks() = runBlocking {
+        val harness = ServerHarness("browse")
+        val data = WsHarness()
+        data.dbTracks["a"] = dbTrack("a").copy(parentFolder = "A & B")
+        data.dbTracks["b"] = dbTrack("b").copy(sourceId = "src-2", artist = "Other")
+        data.dbTracks["c"] = dbTrack("c").copy(isOfflineHidden = true)
+        Reflect.setField(harness.server, "repository", data.repository)
+        try {
+            harness.server.start()
+            awaitServer(harness)
+            val base = "http://127.0.0.1:${harness.server.port}/api/library"
+            httpGetRetry("$base/albums?token=browse", 200)
+            for (kind in listOf("albums", "artists", "folders", "tracks")) {
+                assertEquals(401, httpGet("$base/$kind").status)
+                assertEquals(401, httpGet("$base/$kind?token=wrong").status)
+                val result = httpGet("$base/$kind?sourceId=src-1", mapOf("X-Aura-Token" to "browse"))
+                assertEquals(200, result.status)
+                assertFalse(result.body.contains("src-2"))
+                assertFalse(result.body.contains("Title c"))
+                assertFalse(result.body.contains("streamUri"))
+                if (kind != "tracks") assertTrue(result.body.contains("\"count\":1"))
+            }
+            val filtered = httpGet("$base/tracks?token=browse&album=Album&artist=Artist&folder=A%20%26%20B").body
+            assertTrue(filtered.contains("Title a"))
+            assertFalse(filtered.contains("Title b"))
+            for (filter in listOf("album", "artist", "folder", "sourceId")) {
+                assertTrue(httpGet("$base/tracks?token=browse&$filter=missing").body.contains("[]"))
+            }
+        } finally {
+            stopServer(harness)
+        }
+    }
+
+
+    @Test fun bulkPlaybackAndInsertionPreserveRequestedOrder() = runBlocking {
+        val h = WsHarness()
+        h.allTracks.value = listOf("a", "b", "c", "d").map { audioTrack(it) }
+        h.server.handleWsCommand("""{"action":"playTracks","trackIds":["d","missing","a"]}""")
+        assertEquals(listOf("d","a"), h.wsEngine.player.mediaIds)
+        h.server.handleWsCommand("""{"action":"enqueueTracks","trackIds":["c","b"]}""")
+        assertEquals(listOf("d","c","b","a"), h.wsEngine.player.mediaIds)
+    }
 
 }

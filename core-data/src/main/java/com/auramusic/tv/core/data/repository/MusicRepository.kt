@@ -87,6 +87,8 @@ class MusicRepository @Inject constructor(
 
     val playlistsFlow: Flow<List<PlaylistEntity>> = playlistDao.observePlaylists()
 
+    suspend fun visibleLibraryRows() = trackDao.observeVisibleTracks().first()
+
     suspend fun getAlbumTracks(albumName: String): List<AudioTrack> =
         trackDao.getTracksByAlbum(albumName).map { it.toAudioTrack() }
 
@@ -207,7 +209,7 @@ object DataModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AuraDatabase =
         Room.databaseBuilder(context, AuraDatabase::class.java, "auramusic_tv.db")
-            .fallbackToDestructiveMigration()
+            .addMigrations(com.auramusic.tv.core.data.db.MIGRATION_1_2)
             .build()
 
     @Provides fun provideSourceDao(db: AuraDatabase): SourceDao = db.sourceDao()

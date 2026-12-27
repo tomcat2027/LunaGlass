@@ -144,6 +144,10 @@ class MainActivity : ComponentActivity() {
             val settingsOrNull by preferences.settingsFlow.collectAsState(initial = null)
             val settings = settingsOrNull
             if (settings != null) {
+                LaunchedEffect(settings.replayGainMode, settings.gaplessEnabled) {
+                    playbackEngine.setReplayGainMode(settings.replayGainMode)
+                    playbackEngine.setGaplessEnabled(settings.gaplessEnabled)
+                }
                 LaunchedEffect(settings.beatGlowEnabled, settings.performanceMode) {
                     playbackEngine.setBeatGlowEnabled(settings.beatGlowEnabled && !settings.performanceMode)
                 }

@@ -1,5 +1,6 @@
 package com.auramusic.tv.core.audio.engine
 
+import com.auramusic.tv.core.audio.model.ReplayGainMode
 import android.content.ComponentName
 import android.content.Context
 import android.media.AudioManager
@@ -83,7 +84,8 @@ class AuraPlaybackEngine @Inject constructor(
 
     private var ticker: Job? = null
     private var consecutiveErrors = 0
-    private var replayGainEnabled: Boolean = true
+    private var replayGainEnabled: Boolean = false
+    private var albumGain = false
     private var gaplessEnabled: Boolean = true
     private var currentQueue: MutableList<AudioTrack> = mutableListOf()
     private var sessionController: ListenableFuture<MediaController>? = null
@@ -241,6 +243,16 @@ class AuraPlaybackEngine @Inject constructor(
                 durationMs = current.durationMs
             )
         }
+    }
+
+    fun enqueueGroupNext(tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        if (currentQueue.isEmpty()) return setQueueAndPlay(tracks, 0)
+        val index = (exoPlayer.currentMediaItemIndex + 1).coerceIn(0, currentQueue.size)
+        val items = tracks.map(mediaItemFactory)
+        currentQueue.addAll(index, tracks)
+        exoPlayer.addMediaItems(index, items)
+        _playbackState.update { it.copy(queue = currentQueue.toList()) }
     }
 
     fun enqueueNext(track: AudioTrack) {
@@ -421,7 +433,12 @@ class AuraPlaybackEngine @Inject constructor(
     }
 
     fun setReplayGainEnabled(enabled: Boolean) {
-        replayGainEnabled = enabled
+        setReplayGainMode(if (enabled) ReplayGainMode.TRACK else ReplayGainMode.OFF)
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        replayGainEnabled = mode != ReplayGainMode.OFF
+        albumGain = mode == ReplayGainMode.ALBUM
         applyReplayGainFor(_playbackState.value.currentTrack)
     }
 
@@ -449,8 +466,10 @@ class AuraPlaybackEngine @Inject constructor(
     }
 
     private fun applyReplayGainFor(track: AudioTrack?) {
-        val linear = AcousticEffectController.replayGainToVolume(track?.replayGainTrackDb, replayGainEnabled)
-        exoPlayer.volume = linear
+        val db = (if (albumGain) track?.replayGainAlbumDb else null) ?: track?.replayGainTrackDb
+        exoPlayer.volume = if (replayGainEnabled && db != null && db.isFinite()) {
+            Math.pow(10.0, db / 20.0).toFloat().coerceIn(0.1f, 1f)
+        } else 1f
     }
 
     private fun AudioTrack.toMediaItem(): MediaItem {
@@ -461,6 +480,7 @@ class AuraPlaybackEngine @Inject constructor(
         }
         return MediaItem.Builder()
             .setMediaId(id)
+            .setClippingConfiguration(clipConfiguration())
             .setUri(Uri.parse(streamUri))
             .setTag(coverSource)
             .setMediaMetadata(
@@ -533,3 +553,10 @@ internal class RoutingDataSource(
         active = null
     }
 }
+
+internal fun AudioTrack.clipConfiguration(): MediaItem.ClippingConfiguration =
+    MediaItem.ClippingConfiguration.Builder().apply {
+        val start = clipStartMs.coerceAtLeast(0)
+        setStartPositionMs(start)
+        if (clipEndMs > start) setEndPositionMs(clipEndMs)
+    }.build()

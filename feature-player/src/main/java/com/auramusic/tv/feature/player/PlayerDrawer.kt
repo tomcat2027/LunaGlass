@@ -60,7 +60,8 @@ fun PlayerDrawer(
     onLockPreset: (AcousticPreset) -> Unit,
     onCycleSleep: () -> Unit,
     onCycleImmersive: () -> Unit,
-    onToggleBeatGlow: () -> Unit
+    onToggleBeatGlow: () -> Unit,
+    onCycleReplayGain: () -> Unit = {}
 ) {
     val typography = LocalAuraTypography.current
     val initialFocus = remember { FocusRequester() }
@@ -232,6 +233,14 @@ fun PlayerDrawer(
                                     value = "${settings.immersiveTimeoutSec} 秒",
                                     accentColor = accentColor,
                                     onClick = onCycleImmersive
+                                )
+                            }
+                            item {
+                                QuickToggleRow(
+                                    title = "响度均衡 ReplayGain",
+                                    value = settings.replayGainMode.label,
+                                    accentColor = accentColor,
+                                    onClick = onCycleReplayGain
                                 )
                             }
                             item {

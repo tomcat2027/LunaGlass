@@ -173,6 +173,12 @@ class SettingsViewModel @Inject constructor(
         scope.launch { preferences.setAcousticPreset(preset) }
     }
 
+    fun cycleReplayGain() {
+        val mode = settings.value.replayGainMode.next()
+        playbackEngine.setReplayGainMode(mode)
+        scope.launch { preferences.setReplayGainMode(mode) }
+    }
+
     fun toggleReplayGain() {
         val next = !settings.value.replayGainEnabled
         playbackEngine.setReplayGainEnabled(next)

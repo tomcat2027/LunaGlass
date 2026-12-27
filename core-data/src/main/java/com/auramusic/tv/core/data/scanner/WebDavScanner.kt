@@ -157,6 +157,8 @@ class WebDavScanner @Inject constructor(
             val meta = AudioHeaderParser.parseHeader(bytes, bytes.size, ext)
 
             track.copy(
+                replayGainTrackDb = meta.replayGainTrackDb,
+                replayGainAlbumDb = meta.replayGainAlbumDb,
                 title = meta.title ?: track.title,
                 artist = meta.artist ?: track.artist,
                 album = meta.album ?: track.album,

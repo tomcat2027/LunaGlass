@@ -12,16 +12,22 @@ import java.nio.ByteOrder
  */
 object AudioHeaderParser {
 
+    internal fun gain(value: String?): Float? = value?.trim()?.lowercase()
+        ?.removeSuffix("db")?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }
+
     data class HeaderMeta(
         val title: String? = null,
         val artist: String? = null,
         val album: String? = null,
         val durationMs: Long = 0L,
         val sampleRateHz: Int = 44100,
-        val bitDepth: Int = 16
+        val bitDepth: Int = 16,
+        val replayGainTrackDb: Float? = null,
+        val replayGainAlbumDb: Float? = null
     ) {
         val hasUsefulTags: Boolean
-            get() = !title.isNullOrBlank() || !artist.isNullOrBlank() || !album.isNullOrBlank() || durationMs > 0L
+            get() = !title.isNullOrBlank() || !artist.isNullOrBlank() || !album.isNullOrBlank() || durationMs > 0L ||
+                replayGainTrackDb != null || replayGainAlbumDb != null
     }
 
     /**
@@ -57,6 +63,8 @@ object AudioHeaderParser {
         var sampleRate = 44100
         var bitDepth = 16
         var durationMs = 0L
+        var trackGain: Float? = null
+        var albumGain: Float? = null
         var title: String? = null
         var artist: String? = null
         var album: String? = null
@@ -108,6 +116,8 @@ object AudioHeaderParser {
                                         val value = kv.substring(idx + 1).trim()
                                         if (value.isNotEmpty()) {
                                             when (key) {
+                                                "REPLAYGAIN_TRACK_GAIN" -> trackGain = gain(value)
+                                                "REPLAYGAIN_ALBUM_GAIN" -> albumGain = gain(value)
                                                 "TITLE" -> title = value
                                                 "ARTIST" -> artist = value
                                                 "ALBUM" -> album = value
@@ -125,6 +135,8 @@ object AudioHeaderParser {
         }
 
         return HeaderMeta(
+            replayGainTrackDb = trackGain,
+            replayGainAlbumDb = albumGain,
             title = title,
             artist = artist,
             album = album,

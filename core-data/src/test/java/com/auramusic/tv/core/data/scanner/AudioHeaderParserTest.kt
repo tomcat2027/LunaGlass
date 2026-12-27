@@ -395,4 +395,25 @@ class AudioHeaderParserTest {
         assertTrue(AudioHeaderParser.HeaderMeta(durationMs = 1L).hasUsefulTags)
         assertFalse(AudioHeaderParser.HeaderMeta(durationMs = -1L).hasUsefulTags)
     }
+
+    @Test fun parsesBothGainComments() {
+        val data = flacWithStreamInfo(tags = listOf("replaygain_track_gain=-4.2 dB", "REPLAYGAIN_ALBUM_GAIN=+1 DB"))
+        val result = AudioHeaderParser.parseFlacHeader(data, data.size)
+        assertEquals(-4.2f, result.replayGainTrackDb)
+        assertEquals(1f, result.replayGainAlbumDb)
+        assertEquals(null, AudioHeaderParser.gain("NaN"))
+    }
+
+
+    @Test fun subsonicFlatAndNestedGain() {
+        val client = SubsonicClient(okhttp3.OkHttpClient())
+        val song = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"replayGain":{"trackGain":-3},"REPLAYGAIN_ALBUM_GAIN":"-5 dB"}"""
+        ) as kotlinx.serialization.json.JsonObject
+        assertEquals(-3f, client.songGain(song, "track"))
+        assertEquals(-5f, client.songGain(song, "album"))
+        assertEquals(com.auramusic.tv.core.audio.model.ReplayGainMode.OFF,
+            com.auramusic.tv.core.data.prefs.UserSettings().replayGainMode)
+    }
+
 }

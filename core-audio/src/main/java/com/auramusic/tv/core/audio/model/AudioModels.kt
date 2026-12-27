@@ -2,6 +2,12 @@ package com.auramusic.tv.core.audio.model
 
 import kotlinx.serialization.Serializable
 
+enum class ReplayGainMode(val label: String) {
+    OFF("关闭"), TRACK("单曲"), ALBUM("专辑");
+
+    fun next() = entries[(ordinal + 1) % entries.size]
+}
+
 @Serializable
 enum class SourceType(val displayName: String) {
     LOCAL("本地 / U盘"),
@@ -31,7 +37,10 @@ data class AudioTrack(
     val isFavorite: Boolean = false,
     val fallbackPrimaryColor: Long = 0xFF2B4C7E,
     val fallbackSecondaryColor: Long = 0xFF4A2C5A,
-    val fallbackAccentColor: Long = 0xFF1F6E6C
+    val fallbackAccentColor: Long = 0xFF1F6E6C,
+    val clipStartMs: Long = 0,
+    val clipEndMs: Long = 0,
+    val replayGainAlbumDb: Float? = null
 ) {
     val qualityBadge: String
         get() {

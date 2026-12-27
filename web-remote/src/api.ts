@@ -145,7 +145,8 @@ export class AuraWsClient {
     private onPlayback: (state: PlaybackState) => void,
     private onScan: (progress: ScanProgress) => void,
     private onConnectedChange: (connected: boolean) => void,
-    private onUnauthorized: () => void
+    private onUnauthorized: () => void,
+    private onIpHint: (visible: boolean) => void = () => {}
   ) {
     document.addEventListener('visibilitychange', this.handleVisibility);
   }
@@ -178,6 +179,7 @@ export class AuraWsClient {
       socket.onopen = () => {
         if (!current()) return;
         this.reconnectAttempts = 0;
+        this.onIpHint(false);
         this.onConnectedChange(true);
       };
       socket.onclose = (event) => {
@@ -248,6 +250,7 @@ export class AuraWsClient {
     this.clearTimer();
     const delayMs = Math.min(2000 * Math.pow(2, this.reconnectAttempts), 30000);
     this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 10);
+    if (this.reconnectAttempts >= 3) this.onIpHint(true);
     this.reconnectTimer = window.setTimeout(() => this.connect(), delayMs);
   }
 
@@ -257,4 +260,26 @@ export class AuraWsClient {
       this.reconnectTimer = null;
     }
   }
+}
+
+export type BrowseKind = 'albums' | 'artists' | 'folders';
+export type BrowseGroup = { name: string; sourceId?: string | null; count: number };
+export type BrowseTrack = Pick<AudioTrack, 'id' | 'title' | 'artist' | 'album' | 'durationMs'>;
+
+export async function browseLibrary(kind: BrowseKind, group: BrowseGroup | null, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  if (group) {
+    params.set(kind.slice(0, -1), group.name);
+    if (group.sourceId) params.set('sourceId', group.sourceId);
+  }
+  const path = group ? 'tracks?' + params.toString() : kind;
+  const res = await fetch('/api/library/' + path, { headers: authHeaders(), signal });
+  if (!res.ok) throw new Error('无法读取曲库');
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('曲库响应无效');
+  return rows as (BrowseGroup | BrowseTrack)[];
+}
+
+export function groupCommand(rows: BrowseTrack[], next: boolean) {
+  return { action: next ? 'enqueueTracks' : 'playTracks', trackIds: rows.map(row => row.id) };
 }

@@ -108,10 +108,12 @@ interface TrackDao {
     // Never replace an entire stale row after network I/O. A source may have been removed
     // or the user may have changed favorites or uploaded lyrics while the request ran.
     @Query("""UPDATE tracks SET title=:title, artist=:artist, album=:album, durationMs=:duration,
-        bitDepth=:depth, sampleRateHz=:rate, tagsEnriched=1
+        bitDepth=:depth, sampleRateHz=:rate, tagsEnriched=1,
+        replayGainTrackDb=:trackGain, replayGainAlbumDb=:albumGain
         WHERE id=:id AND filePath=:path AND tagsEnriched=0 AND isOfflineHidden=0""")
     suspend fun updateTags(id: String, path: String, title: String, artist: String, album: String,
-                           duration: Long, depth: Int, rate: Int): Int
+                           duration: Long, depth: Int, rate: Int,
+                           trackGain: Float? = null, albumGain: Float? = null): Int
 
     @Query("DELETE FROM tracks WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: String)

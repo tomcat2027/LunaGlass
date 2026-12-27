@@ -33,6 +33,7 @@ class LocalScanner @Inject constructor(
         onProgress: (scanned: Int, currentFile: String) -> Unit
     ): List<TrackEntity> = withContext(Dispatchers.IO) {
         val tracks = mutableListOf<TrackEntity>()
+        val cues = CueIndex()
         val seenPaths = HashSet<String>()
         val covers = HashMap<File, String?>()
         fun coverFor(dir: File?): String? {
@@ -51,7 +52,7 @@ class LocalScanner @Inject constructor(
             }
             for ((canonicalPath, entity) in mediaStoreTracks) {
                 if (seenPaths.add(canonicalPath)) {
-                    tracks.add(entity)
+                    tracks.addAll(cues.expand(File(canonicalPath), withGain(File(canonicalPath), entity)))
                 }
             }
 
@@ -59,7 +60,7 @@ class LocalScanner @Inject constructor(
             //    to pick up lossless formats (FLAC/DSF/APE) that MediaStore may not have indexed yet.
             val candidateRoots = discoverLocalAndUsbRoots()
             for (rootDir in candidateRoots) {
-                scanFolderRecursive(source.id, rootDir, seenPaths, ::coverFor) { fileName ->
+                scanFolderRecursive(source.id, rootDir, cues, seenPaths, ::coverFor) { fileName ->
                     count++
                     onProgress(count, fileName)
                 }.forEach { tracks.add(it) }
@@ -69,10 +70,20 @@ class LocalScanner @Inject constructor(
 
         val rootDir = File(source.host)
         if (!rootDir.exists() || !rootDir.isDirectory) return@withContext emptyList()
-        scanFolderRecursive(source.id, rootDir, seenPaths, ::coverFor) { fileName ->
+        scanFolderRecursive(source.id, rootDir, cues, seenPaths, ::coverFor) { fileName ->
             count++
             onProgress(count, fileName)
         }
+    }
+
+    private val headerBuffer = ThreadLocal.withInitial { ByteArray(65536) }
+
+    private fun withGain(file: File, row: TrackEntity): TrackEntity {
+        if (!file.extension.equals("flac", true)) return row
+        val bytes = headerBuffer.get() ?: return row
+        val count = runCatching { file.inputStream().use { it.read(bytes) } }.getOrNull() ?: return row
+        val header = AudioHeaderParser.parseFlacHeader(bytes, count)
+        return row.copy(replayGainTrackDb = header.replayGainTrackDb, replayGainAlbumDb = header.replayGainAlbumDb)
     }
 
     private fun discoverLocalAndUsbRoots(): List<File> {
@@ -109,6 +120,7 @@ class LocalScanner @Inject constructor(
     private suspend fun scanFolderRecursive(
         sourceId: String,
         rootDir: File,
+        cues: CueIndex,
         seenPaths: MutableSet<String>,
         coverFor: (File?) -> String?,
         onFileFound: (String) -> Unit
@@ -125,7 +137,8 @@ class LocalScanner @Inject constructor(
                 val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
                 if (seenPaths.add(key)) {
                     onFileFound(file.name)
-                    list.add(parseLocalAudioFile(sourceId, rootDir, file, coverFor(file.parentFile)))
+                    val row = parseLocalAudioFile(sourceId, rootDir, file, coverFor(file.parentFile))
+                    list.addAll(cues.expand(file, withGain(file, row)))
                 }
             }
         return list
