@@ -71,11 +71,11 @@ class TvFocusTest {
                 repeat(2) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
                 focused("正在播放")
                 press(KeyEvent.KEYCODE_DPAD_CENTER)
-                focused("播放")
+                focused("继续播放")
                 press(KeyEvent.KEYCODE_MENU)
                 focused("播放队列")
                 press(KeyEvent.KEYCODE_BACK)
-                focused("播放")
+                focused("继续播放")
                 scenario.onActivity { it.playbackEngine.clearQueue() }
             }
         } finally {

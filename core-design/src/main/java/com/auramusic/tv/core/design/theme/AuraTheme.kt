@@ -9,9 +9,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.darkColorScheme
 
 @Immutable
 object AuraDimens {
@@ -19,100 +19,125 @@ object AuraDimens {
     val SafeHorizontal = 52.dp
     val SafeVertical = 32.dp
 
-    val DrawerWidth = 336.dp
+    val DrawerWidth = 356.dp
     val DrawerHeight = 484.dp
     val DrawerCornerRadius = 24.dp
 
-    val PlayerCoverDiameter = 240.dp
-    val PlayerRingGap = 6.dp
-    val PlayerRingDiameter = 252.dp
+    val PlayerCoverDiameter = 236.dp
+    val PlayerRingGap = 7.dp
+    val PlayerRingDiameter = 250.dp
     val PlayerRingStroke = 3.5.dp
 
-    val ControlPillHeight = 56.dp
+    val ControlPillHeight = 60.dp
     val ControlPillBottomMargin = 32.dp
 }
 
 @Immutable
 object AuraColors {
-    val DeepBackdrop = Color(0xFF0D0F14)
-    val DimScrimDefault = Color(0x850D0F14) // ~52% alpha
-    val DrawerLeftScrim = Color(0x40000000) // 25% alpha
+    val DeepBackdrop = Color(0xFF090B10)
+    val DimScrimDefault = Color(0x8A090B10) // ~54% alpha
+    val DrawerLeftScrim = Color(0xB306080D) // 70% alpha so lyrics never bleed through drawer
 
-    // Glassmorphism tokens
-    val GlassPillFill = Color(0x1AFFFFFF) // rgba(255,255,255,0.10)
-    val GlassPillBorder = Color(0x2EFFFFFF) // rgba(255,255,255,0.18)
-    val GlassDrawerFill = Color(0xB812161E) // rgba(18,22,30,0.72)
-    val GlassDrawerBorder = Color(0x24FFFFFF) // rgba(255,255,255,0.14)
+    // Optical glassmorphism tokens
+    val GlassPillFill = Color(0x1CFFFFFF) // rgba(255,255,255,0.11)
+    val GlassPillFillTop = Color(0x26FFFFFF)
+    val GlassPillBorder = Color(0x36FFFFFF) // crisp top-left specular rim
+    val GlassPillBorderBottom = Color(0x10FFFFFF)
 
-    // Performance fallback (88% opaque dark base)
-    val PerformanceFallbackFill = Color(0xE012161E)
+    val GlassDrawerFill = Color(0xF210141E) // rich obsidian glass (95% alpha, zero lyric bleed)
+    val GlassDrawerFillBottom = Color(0xF70A0D14) // 97% alpha
+    val GlassDrawerBorder = Color(0x2EFFFFFF)
+    val GlassDrawerBorderBottom = Color(0x0EFFFFFF)
+
+    val GlassCardFill = Color(0x14FFFFFF)
+    val GlassCardFillFocused = Color(0x24FFFFFF)
+    val GlassCardBorder = Color(0x22FFFFFF)
+
+    // Performance fallback (92% opaque dark base)
+    val PerformanceFallbackFill = Color(0xEB10141D)
 
     // Typography inks
-    val TextPrimary = Color(0xF2FFFFFF) // 95%
-    val TextListTitle = Color(0xE6FFFFFF) // 90%
-    val TextSecondary = Color(0xA6FFFFFF) // 65%
-    val TextBadge = Color(0x99FFFFFF) // 60%
-    val LyricNear = Color(0x73FFFFFF) // 45%
-    val LyricFar = Color(0x33FFFFFF) // 20%
+    val TextPrimary = Color(0xFAFFFFFF) // 98%
+    val TextListTitle = Color(0xEBFFFFFF) // 92%
+    val TextSecondary = Color(0xADFFFFFF) // 68%
+    val TextBadge = Color(0xA6FFFFFF) // 65%
+    val LyricNear = Color(0x78FFFFFF) // 47%
+    val LyricFar = Color(0x30FFFFFF) // 19%
+
+    // Warm champagne gold for Hi-Res / Lossless badges
+    val HiResGold = Color(0xFFE6C88C)
+    val HiResGoldBg = Color(0x24E6C88C)
 
     // Default ambient palette before first cover loads
-    val DefaultAmbientPrimary = Color(0xFF2B4C7E)
-    val DefaultAmbientSecondary = Color(0xFF4A2C5A)
-    val DefaultAmbientAccent = Color(0xFF1F6E6C)
+    val DefaultAmbientPrimary = Color(0xFF234678)
+    val DefaultAmbientSecondary = Color(0xFF47255B)
+    val DefaultAmbientAccent = Color(0xFF247A78)
 
-    val DangerAccent = Color(0xFFE05A5A)
+    val DangerAccent = Color(0xFFE55C5C)
 }
 
 @Immutable
 data class AuraTypographySet(
-    /** L1: Current active lyric line (26–28sp Bold). */
+    /** L1: Current active lyric line (27sp Bold, tight tracking). */
     val lyricFocus: TextStyle = TextStyle(
         fontSize = 27.sp,
-        lineHeight = 40.sp,
+        lineHeight = 39.sp,
         fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
         color = AuraColors.TextPrimary
     ),
     /** L2: Track title / page header (21sp SemiBold). */
     val titleLarge: TextStyle = TextStyle(
         fontSize = 21.sp,
-        lineHeight = 30.sp,
+        lineHeight = 29.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp,
         color = AuraColors.TextPrimary
     ),
-    /** L3: Adjacent lyric line (18sp Regular, 45% white). */
+    /** L3: Adjacent lyric line (18sp Regular, 47% white). */
     val lyricNear: TextStyle = TextStyle(
         fontSize = 18.sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.Normal,
         color = AuraColors.LyricNear
     ),
-    /** L3-far: Distant lyric line (18sp Regular, 20% white). */
+    /** L3-far: Distant lyric line (18sp Regular, 19% white). */
     val lyricFar: TextStyle = TextStyle(
-        fontSize = 18.sp,
-        lineHeight = 28.sp,
+        fontSize = 17.5.sp,
+        lineHeight = 27.sp,
         fontWeight = FontWeight.Normal,
         color = AuraColors.LyricFar
     ),
     /** L4: List title (15sp Medium, generous CJK lineHeight). */
     val listTitle: TextStyle = TextStyle(
         fontSize = 15.sp,
-        lineHeight = 23.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.Medium,
         color = AuraColors.TextListTitle
     ),
-    /** L4-sub: Artist / subtitle (13.5sp Regular, 65% white). */
+    /** L4-sub: Artist / subtitle (13sp Regular, 68% white). */
     val subtitle: TextStyle = TextStyle(
-        fontSize = 13.5.sp,
-        lineHeight = 21.sp,
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
         color = AuraColors.TextSecondary
     ),
-    /** L5: Audio quality badge / top-right clock (12sp Medium, generous CJK lineHeight). */
+    /** L5: Audio quality badge / top-right clock (11.5sp Medium, tabular numerals). */
     val microBadge: TextStyle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontSize = 11.5.sp,
+        lineHeight = 17.sp,
         fontWeight = FontWeight.Medium,
+        letterSpacing = 0.25.sp,
+        fontFeatureSettings = "tnum",
         color = AuraColors.TextBadge
+    ),
+    /** L6: Editorial eyebrow label (10.5sp SemiBold, wide tracking). */
+    val eyebrow: TextStyle = TextStyle(
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.1.sp,
+        color = AuraColors.TextSecondary
     )
 )
 

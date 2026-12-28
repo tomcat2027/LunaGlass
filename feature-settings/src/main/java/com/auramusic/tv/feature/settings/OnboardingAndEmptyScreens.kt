@@ -62,6 +62,7 @@ import com.auramusic.tv.core.design.components.GlassStyle
 import com.auramusic.tv.core.design.components.GlassSurface
 import com.auramusic.tv.core.design.components.QrCodeImage
 import com.auramusic.tv.core.design.components.auraSpringFocus
+import com.auramusic.tv.core.design.theme.AuraColors
 import com.auramusic.tv.core.design.theme.AuraDimens
 import com.auramusic.tv.core.design.theme.LocalAuraTypography
 import kotlinx.coroutines.delay
@@ -72,7 +73,7 @@ import java.util.Locale
 private val HubAmbientPalette = AmbientPalette(
     primary = Color(0xFF1E3E4E),
     secondary = Color(0xFF3F362E),
-    accent = Color.White
+    accent = AuraColors.HiResGold
 )
 
 internal fun requiredAudioReadPermission(): String =
@@ -256,7 +257,15 @@ fun OnboardingHubScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "01 · PAIR & REMOTE",
+                                style = typography.eyebrow,
+                                color = AuraColors.HiResGold.copy(alpha = 0.82f)
+                            )
                             Text(
                                 text = "手机扫码添加与遥控",
                                 style = typography.titleLarge.copy(
@@ -304,30 +313,31 @@ fun OnboardingHubScreen(
                         }
 
                         // LAN Address Pill
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.09f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 14.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        GlassSurface(
+                            style = GlassStyle.Pill,
+                            shape = RoundedCornerShape(999.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Link,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (lanBaseUrl.isNotBlank()) "局域网地址: $lanBaseUrl" else "局域网地址准备中...",
-                                style = typography.subtitle.copy(
-                                    fontSize = 11.5.sp,
-                                    color = Color.White.copy(alpha = 0.88f)
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = AuraColors.HiResGold.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (lanBaseUrl.isNotBlank()) "局域网地址: $lanBaseUrl" else "局域网地址准备中...",
+                                    style = typography.subtitle.copy(
+                                        fontSize = 11.5.sp,
+                                        color = Color.White.copy(alpha = 0.88f)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         // 3 Numbered Steps
@@ -344,7 +354,7 @@ fun OnboardingHubScreen(
 
                 // Right Card: TV Quick Actions
                 GlassSurface(
-                    style = GlassStyle.Drawer,
+                    style = GlassStyle.Card,
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -357,7 +367,15 @@ fun OnboardingHubScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "02 · QUICK START",
+                                style = typography.eyebrow,
+                                color = AuraColors.HiResGold.copy(alpha = 0.82f)
+                            )
                             Text(
                                 text = "电视端快捷操作",
                                 style = typography.titleLarge.copy(
@@ -429,7 +447,8 @@ private fun NumberedStepRow(step: String, text: String) {
             modifier = Modifier
                 .size(18.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f)),
+                .background(AuraColors.HiResGoldBg)
+                .border(1.dp, AuraColors.HiResGold.copy(alpha = 0.32f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -437,7 +456,7 @@ private fun NumberedStepRow(step: String, text: String) {
                 style = typography.subtitle.copy(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.92f)
+                    color = AuraColors.HiResGold
                 )
             )
         }
@@ -465,53 +484,71 @@ private fun QuickActionRow(
     val typography = LocalAuraTypography.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val bgColor by animateColorAsState(
-        targetValue = if (isFocused) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.07f),
-        label = "quickActionBg"
+    val iconTint by animateColorAsState(
+        targetValue = if (isFocused) AuraColors.HiResGold else AuraColors.TextPrimary.copy(alpha = 0.86f),
+        label = "quickActionIcon"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isFocused) Color.White.copy(alpha = 0.95f) else Color.White.copy(alpha = 0.16f),
-        label = "quickActionBorder"
+    val iconBg by animateColorAsState(
+        targetValue = if (isFocused) AuraColors.HiResGoldBg else Color.White.copy(alpha = 0.08f),
+        label = "quickActionIconBg"
     )
 
-    Row(
+    GlassSurface(
+        style = GlassStyle.Pill,
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(54.dp)
             .onFocusChanged { isFocused = it.isFocused }
             .auraSpringFocus(
-                glowColor = Color.White,
-                focusedScale = 1.03f,
-                cornerRadius = 14.dp,
-                showBorder = false
-            )
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(14.dp)
+                glowColor = AuraColors.HiResGold,
+                focusedScale = 1.035f,
+                cornerRadius = 16.dp
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = if (isFocused) 1f else 0.85f),
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = typography.titleLarge.copy(
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                color = Color.White
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(iconBg)
+                    .border(
+                        width = 1.dp,
+                        color = if (isFocused) AuraColors.HiResGold.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f),
+                style = typography.titleLarge.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = AuraColors.TextPrimary
+                )
             )
-        )
+            Text(
+                text = "›",
+                style = typography.titleLarge,
+                color = if (isFocused) AuraColors.HiResGold else AuraColors.TextSecondary.copy(alpha = 0.5f)
+            )
+        }
     }
 }
 

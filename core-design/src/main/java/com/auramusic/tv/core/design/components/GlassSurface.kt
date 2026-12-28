@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -18,17 +20,20 @@ import com.auramusic.tv.core.design.theme.AuraColors
 import com.auramusic.tv.core.design.theme.LocalPerformanceMode
 
 enum class GlassStyle {
-    /** Floating top capsule / player control pill: rgba(255,255,255,0.10) + 1dp 0.18 border */
+    /** Floating top capsule / player control pill: luminous frosted pill with specular top rim */
     Pill,
 
-    /** Side drawer / dialog: dark translucent glass surface + 1dp 0.14 border */
-    Drawer
+    /** Side drawer / dialog / panel: deep obsidian glass with directional bevel rim */
+    Drawer,
+
+    /** Subtle translucent card for list items & quick tiles */
+    Card
 }
 
 /**
- * Translucent glassmorphism container with crisp edge alignment and Performance Mode fallback.
+ * Optical glassmorphism container with directional specular rim lighting and Performance Mode fallback.
  * Note: Avoids Compose `Modifier.blur()` on the surface's own background fill because on Android 12+
- * TV GPUs self-blur fades the fill inward away from the 1dp border without blurring underlying content.
+ * TV GPUs self-blur fades the fill inward away from the border without blurring underlying content.
  */
 @Composable
 fun GlassSurface(
@@ -41,43 +46,90 @@ fun GlassSurface(
 ) {
     val performanceMode = LocalPerformanceMode.current
 
-    val borderColor = when (style) {
-        GlassStyle.Pill -> AuraColors.GlassPillBorder
-        GlassStyle.Drawer -> AuraColors.GlassDrawerBorder
+    val borderBrush = when (style) {
+        GlassStyle.Pill -> Brush.verticalGradient(
+            listOf(
+                AuraColors.GlassPillBorder,
+                AuraColors.GlassPillBorderBottom
+            )
+        )
+        GlassStyle.Drawer -> Brush.linearGradient(
+            colors = listOf(
+                AuraColors.GlassDrawerBorder,
+                AuraColors.GlassDrawerBorderBottom
+            )
+        )
+        GlassStyle.Card -> Brush.verticalGradient(
+            listOf(
+                AuraColors.GlassCardBorder,
+                Color(0x08FFFFFF)
+            )
+        )
     }
 
     val backgroundBrush = when {
         performanceMode -> {
             Brush.verticalGradient(
                 listOf(
-                    AuraColors.PerformanceFallbackFill.copy(alpha = 0.92f),
-                    AuraColors.PerformanceFallbackFill
+                    AuraColors.PerformanceFallbackFill,
+                    Color(0xF50B0E14)
                 )
             )
         }
         style == GlassStyle.Pill -> {
             Brush.verticalGradient(
                 listOf(
-                    AuraColors.GlassPillFill.copy(alpha = 0.16f),
-                    AuraColors.GlassPillFill
+                    Color(0xBF1A202D),
+                    Color(0xD410141D)
+                )
+            )
+        }
+        style == GlassStyle.Card -> {
+            Brush.verticalGradient(
+                listOf(
+                    Color(0x1EFFFFFF),
+                    Color(0x0DFFFFFF)
                 )
             )
         }
         else -> {
             Brush.verticalGradient(
                 listOf(
-                    Color(0xCC181E2A),
-                    Color(0xD60F131C)
+                    AuraColors.GlassDrawerFill,
+                    AuraColors.GlassDrawerFillBottom
                 )
             )
         }
+    }
+
+    val topSheenAlpha = when {
+        performanceMode -> 0f
+        style == GlassStyle.Pill -> 0.14f
+        style == GlassStyle.Drawer -> 0.08f
+        else -> 0.06f
     }
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(backgroundBrush)
-            .border(width = 1.dp, color = borderColor, shape = shape),
+            .drawWithContent {
+                drawContent()
+                if (topSheenAlpha > 0f) {
+                    // Subtle optical top specular highlight along the upper edge of the glass
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = topSheenAlpha),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = (size.height * 0.22f).coerceAtMost(36.dp.toPx())
+                        )
+                    )
+                }
+            }
+            .border(width = 1.dp, brush = borderBrush, shape = shape),
         contentAlignment = contentAlignment,
         content = content
     )

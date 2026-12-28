@@ -2,19 +2,25 @@ package com.auramusic.tv.feature.library
 
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +39,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.auramusic.tv.core.design.components.GlassStyle
 import com.auramusic.tv.core.design.components.GlassSurface
@@ -46,8 +55,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Sidebar-free top floating glass capsule:
- * 曲库 | 搜索 | [正在播放] | 最近播放 | 设置
+ * Sidebar-free top floating optical glass capsule:
+ * [Brand Emblem]   [ 曲库 | 最近播放 | 搜索 | (正在播放) | 设置 ]   [Clock]
  * - Main tabs switch immediately on D-pad focus (native Android TV ergonomics)
  * - Pressing DPAD_DOWN from any top item deterministically moves focus into the active page content
  */
@@ -81,6 +90,39 @@ fun TopFloatingCapsule(
         modifier = modifier.fillMaxWidth()
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
+            // Left: Minimal Brand Emblem (non-focusable visual anchor)
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = AuraColors.TextPrimary.copy(alpha = 0.90f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = "露娜唱片",
+                    style = typography.listTitle.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = AuraColors.TextPrimary.copy(alpha = 0.82f)
+                )
+            }
+
+            // Center: Optical Floating Glass Pill Navigation
             GlassSurface(
                 style = GlassStyle.Pill,
                 shape = RoundedCornerShape(999.dp),
@@ -103,13 +145,23 @@ fun TopFloatingCapsule(
                     }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TopNavTab.entries.forEach { tab ->
                         val selected = tab == selectedTab
                         val tabFocusRequester = if (selected) focusRequester else null
+                        val tabBg by animateColorAsState(
+                            targetValue = if (selected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "topTabBg"
+                        )
+                        val tabTextColor by animateColorAsState(
+                            targetValue = if (selected) AuraColors.TextPrimary else AuraColors.TextSecondary,
+                            animationSpec = tween(180),
+                            label = "topTabText"
+                        )
                         Box(
                             modifier = Modifier
                                 .then(
@@ -128,12 +180,12 @@ fun TopFloatingCapsule(
                                 )
                                 .auraSpringFocus(
                                     glowColor = accentColor,
-                                    focusedScale = 1.06f,
+                                    focusedScale = 1.05f,
                                     cornerRadius = 999.dp,
                                     onFocused = { onSelectTab(tab) }
                                 )
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                                .background(tabBg)
                                 .clickable {
                                     onSelectTab(tab)
                                     downFocusRequester?.let { runCatching { it.requestFocus() } }
@@ -142,14 +194,16 @@ fun TopFloatingCapsule(
                         ) {
                             Text(
                                 text = tab.label,
-                                style = typography.listTitle,
-                                color = if (selected) AuraColors.TextPrimary else AuraColors.TextSecondary
+                                style = typography.listTitle.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = tabTextColor
                             )
                         }
 
                         // Place "正在播放" directly after "搜索" (click-only so passing over it never hijacks navigation)
                         if (tab == TopNavTab.SEARCH && hasActivePlayback) {
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .then(
                                         if (downFocusRequester != null) {
@@ -158,23 +212,40 @@ fun TopFloatingCapsule(
                                             Modifier
                                         }
                                     )
-                                    .auraSpringFocus(accentColor, focusedScale = 1.06f, cornerRadius = 999.dp)
+                                    .auraSpringFocus(accentColor, focusedScale = 1.05f, cornerRadius = 999.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(accentColor.copy(alpha = 0.35f))
+                                    .background(accentColor.copy(alpha = 0.34f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenNowPlaying)
-                                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                                    .padding(horizontal = 15.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("正在播放", style = typography.listTitle, color = AuraColors.TextPrimary)
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = AuraColors.TextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "正在播放",
+                                    style = typography.listTitle.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AuraColors.TextPrimary
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Minimal top-right clock
+            // Right: Minimal tabular-numeral clock
             Text(
                 text = clockText,
-                style = typography.microBadge,
+                style = typography.microBadge.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = AuraColors.TextSecondary,
                 modifier = Modifier.align(Alignment.CenterEnd)
             )
         }

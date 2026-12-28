@@ -37,8 +37,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "1.2.1-4k"
+        versionCode = 123
+        versionName = "1.2.3-4k"
 
         val updateUrls = configProp("updateManifestUrls", "lunaglass.updateManifestUrls",
             "LUNAGLASS_UPDATE_MANIFEST_URLS", "https://mymusic.enlibb.cn/latest.json")

@@ -1,7 +1,9 @@
 package com.auramusic.tv.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +23,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,10 +37,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.auramusic.tv.core.audio.model.AudioTrack
 import com.auramusic.tv.core.data.db.PlaylistEntity
 import com.auramusic.tv.core.data.db.SourceEntity
@@ -188,6 +198,7 @@ private fun FolderTile(
             .auraSpringFocus(glowColor, focusedScale = 1.04f, cornerRadius = 16.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
@@ -198,7 +209,7 @@ private fun FolderTile(
 }
 
 /**
- * Recent playback tracks (top row) + custom playlists & favorites styled as mini vinyl sleeves (bottom row).
+ * Recent playback tracks (top row with cover thumbnails) + custom playlists & favorites styled as vinyl sleeves (bottom row).
  */
 @Composable
 fun RecentAndPlaylistsScreen(
@@ -213,6 +224,7 @@ fun RecentAndPlaylistsScreen(
     contentFocusRequester: FocusRequester = remember { FocusRequester() }
 ) {
     val typography = LocalAuraTypography.current
+    val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
 
     BackHandler(enabled = pendingDelete != null) {
@@ -225,7 +237,7 @@ fun RecentAndPlaylistsScreen(
                 .fillMaxSize()
                 .padding(top = 60.dp)
                 .focusProperties { canFocus = pendingDelete == null },
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             val rowHorizontalPadding = 16.dp
             Text(
@@ -242,26 +254,61 @@ fun RecentAndPlaylistsScreen(
             } else {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = rowHorizontalPadding),
+                    contentPadding = PaddingValues(horizontal = rowHorizontalPadding, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     itemsIndexed(recentTracks, key = { _, t -> t.id }) { idx, track ->
-                        Column(
+                        Row(
                             modifier = Modifier
-                                .size(width = 176.dp, height = 96.dp)
+                                .size(width = 236.dp, height = 84.dp)
                                 .then(if (idx == 0) Modifier.focusRequester(contentFocusRequester) else Modifier)
-                                .auraSpringFocus(accentColor, focusedScale = 1.05f, cornerRadius = 16.dp)
+                                .auraSpringFocus(accentColor, focusedScale = 1.045f, cornerRadius = 16.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.09f))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(16.dp))
                                 .clickable { onPlayTrackList(recentTracks, idx) }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.Center
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(track.title, style = typography.listTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(track.artist, style = typography.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(track.codec, style = typography.microBadge)
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color.White.copy(alpha = 0.09f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (track.coverUri != null) {
+                                    val thumb = remember(track.coverUri) {
+                                        ImageRequest.Builder(context)
+                                            .data(track.coverUri)
+                                            .size(160)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = thumb,
+                                        contentDescription = track.album,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = AuraColors.TextSecondary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(track.title, style = typography.listTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, style = typography.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.codec, style = typography.microBadge, color = AuraColors.HiResGold)
+                            }
                         }
                     }
                 }
@@ -274,7 +321,7 @@ fun RecentAndPlaylistsScreen(
             )
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = rowHorizontalPadding),
+                contentPadding = PaddingValues(horizontal = rowHorizontalPadding, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 item {
@@ -322,7 +369,7 @@ fun RecentAndPlaylistsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.68f)),
+                    .background(Color(0xCC06080D)),
                 contentAlignment = Alignment.Center
             ) {
                 GlassSurface(
@@ -381,31 +428,63 @@ private fun VinylSleeveCard(
     val typography = LocalAuraTypography.current
     Box(
         modifier = modifier
-            .size(width = 196.dp, height = 148.dp)
+            .size(width = 204.dp, height = 148.dp)
             .auraSpringFocus(accentColor, focusedScale = 1.05f, cornerRadius = 18.dp)
             .clickable(onClick = onClick)
     ) {
-        // Peeking vinyl disc on the right
-        Box(
+        // Peeking realistic vinyl disc on the right
+        Canvas(
             modifier = Modifier
-                .size(116.dp)
+                .size(122.dp)
                 .align(Alignment.CenterEnd)
-                .clip(CircleShape)
-                .background(Color(0xFF1A1E28))
-        )
-        // Sleeve cover
+        ) {
+            drawCircle(color = Color(0xFF141822))
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = size.minDimension * 0.44f,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.06f),
+                radius = size.minDimension * 0.34f,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = 0.58f),
+                radius = size.minDimension * 0.16f
+            )
+            drawCircle(
+                color = AuraColors.DeepBackdrop,
+                radius = 4.dp.toPx()
+            )
+        }
+        // Glassmorphic Sleeve Cover
         Column(
             modifier = Modifier
-                .size(width = 148.dp, height = 148.dp)
+                .size(width = 152.dp, height = 148.dp)
                 .align(Alignment.CenterStart)
                 .clip(RoundedCornerShape(16.dp))
-                .background(accentColor.copy(alpha = 0.42f))
-                .padding(14.dp),
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.48f),
+                            Color(0xFF151B28)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .padding(15.dp),
             verticalArrangement = Arrangement.Bottom
         ) {
             Text(title, style = typography.listTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(subtitle, style = typography.microBadge)
+            Text(subtitle, style = typography.microBadge, color = AuraColors.TextSecondary)
         }
     }
 }

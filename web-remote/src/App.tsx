@@ -25,6 +25,14 @@ function isHttpCover(uri?: string | null): boolean {
   return !!uri && (uri.startsWith('http://') || uri.startsWith('https://'));
 }
 
+const LOSSLESS_CODECS = ['FLAC', 'DSD', 'DSF', 'DFF', 'ALAC', 'WAV', 'APE', 'AIFF', 'WV'];
+
+function isLosslessCodec(codec?: string | null): boolean {
+  if (!codec) return false;
+  const upper = codec.toUpperCase();
+  return LOSSLESS_CODECS.some((format) => upper.includes(format));
+}
+
 export function App() {
   const [tab, setTab] = useState<Tab>('remote');
   const [ipHint, setIpHint] = useState(false);
@@ -147,8 +155,8 @@ export function App() {
             padding: '10px 12px',
             marginBottom: '6px',
             borderRadius: '14px',
-            background: isCurrent ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.04)',
-            border: isCurrent ? '1px solid rgba(96,165,250,0.4)' : '1px solid transparent'
+            background: isCurrent ? 'rgba(230,200,140,0.12)' : 'rgba(255,255,255,0.035)',
+            border: isCurrent ? '1px solid rgba(230,200,140,0.38)' : '1px solid rgba(255,255,255,0.06)'
           }}
         >
           <div
@@ -272,9 +280,12 @@ export function App() {
 
   return (
     <div class="aura-app">
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px 10px' }}>
+      <header class="aura-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '13px 16px', margin: '10px 14px 2px' }}>
         <div>
-          <div style={{ fontSize: '17px', fontWeight: 650, letterSpacing: '0.2px' }}>LunaGlass · 露娜唱片</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--aura-gold)', boxShadow: '0 0 12px rgba(230,200,140,0.55)', flexShrink: 0 }} />
+            <div style={{ fontSize: '17px', fontWeight: 650, letterSpacing: '0.2px' }}>LunaGlass · 露娜唱片</div>
+          </div>
           <div style={{ fontSize: '12px', marginTop: '2px', color: authExpired ? '#ff8a8a' : connected ? '#7ee787' : 'rgba(255,255,255,0.58)' }}>
             {authExpired
               ? '✕ 配对码已失效，请重新扫描电视二维码'
@@ -284,7 +295,7 @@ export function App() {
           </div>
         </div>
         {savedSources.length === 0 && tab !== 'sources' && (
-          <button onClick={() => setTab('sources')} style={{ ...pillBtn, background: 'rgba(59,130,246,0.32)', borderColor: 'rgba(96,165,250,0.5)' }}>
+          <button onClick={() => setTab('sources')} style={{ ...pillBtn, background: 'rgba(230,200,140,0.16)', borderColor: 'rgba(230,200,140,0.45)', color: 'var(--aura-gold)' }}>
             + 添加曲库
           </button>
         )}
@@ -296,8 +307,8 @@ export function App() {
             margin: '0 16px 12px',
             padding: '10px 14px',
             borderRadius: '14px',
-            background: 'rgba(59,130,246,0.2)',
-            border: '1px solid rgba(96,165,250,0.3)',
+            background: 'rgba(230,200,140,0.10)',
+            border: '1px solid rgba(230,200,140,0.28)',
             fontSize: '12px',
             lineHeight: '18px',
             fontVariantNumeric: 'tabular-nums'
@@ -317,7 +328,8 @@ export function App() {
           {savedSources.length === 0 && !playback?.currentTrack && (
             <div
               onClick={() => setTab('sources')}
-              style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '16px', background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(96,165,250,0.35)', textAlign: 'left', cursor: 'pointer' }}
+              class="aura-glass-soft"
+              style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '16px', textAlign: 'left', cursor: 'pointer' }}
             >
               <div style={{ fontSize: '14px', fontWeight: 600 }}>尚未接入私有曲库</div>
               <div style={{ fontSize: '12px', opacity: 0.78, marginTop: '3px' }}>点此添加 Navidrome / WebDAV / SMB，无需填写 http:// →</div>
@@ -325,7 +337,7 @@ export function App() {
           )}
 
           {/* Vinyl Disc / Cover */}
-          <div style={{ width: '196px', height: '196px', margin: '10px auto 18px', borderRadius: '999px', background: 'radial-gradient(circle at 35% 30%, #2b3448, #141822 72%)', border: '2px solid rgba(255,255,255,0.16)', boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
+          <div style={{ width: '196px', height: '196px', margin: '10px auto 18px', borderRadius: '999px', background: 'radial-gradient(circle at 35% 30%, #252b38, #0d1017 72%)', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 16px 40px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.05), 0 0 42px rgba(230,200,140,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
             {canShowCoverImg ? (
               <img
                 src={playback!.currentTrack!.coverUri!}
@@ -335,7 +347,7 @@ export function App() {
               />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ width: '54px', height: '54px', borderRadius: '50%', background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px' }}>
+                <div style={{ width: '54px', height: '54px', borderRadius: '50%', background: 'rgba(230,200,140,0.12)', border: '1px solid rgba(230,200,140,0.35)', color: 'var(--aura-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px' }}>
                   ♪
                 </div>
               </div>
@@ -345,10 +357,19 @@ export function App() {
           <div style={{ fontSize: '20px', fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {playback?.currentTrack?.title || '等待电视起播'}
           </div>
-          <div style={{ fontSize: '13px', opacity: 0.68, marginTop: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {playback?.currentTrack
-              ? `${playback.currentTrack.artist} · ${playback.currentTrack.codec}`
-              : '可前往下方「曲库」选歌，或「音源」添加 NAS'}
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', fontSize: '13px', marginTop: '7px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {playback?.currentTrack ? (
+              <>
+                <span style={{ color: 'rgba(255,255,255,0.68)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{playback.currentTrack.artist}</span>
+                {playback.currentTrack.codec && (
+                  <span class={isLosslessCodec(playback.currentTrack.codec) ? 'aura-badge aura-badge-gold' : 'aura-badge'}>
+                    {playback.currentTrack.codec}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span style={{ color: 'rgba(255,255,255,0.68)' }}>可前往下方「曲库」选歌，或「音源」添加 NAS</span>
+            )}
           </div>
 
           {/* Progress Scrubber */}
@@ -402,7 +423,7 @@ export function App() {
           </div>
 
           {/* Volume & Immersive Card */}
-          <div style={{ marginTop: '22px', padding: '14px 16px', borderRadius: '18px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div class="aura-glass" style={{ marginTop: '22px', padding: '14px 16px', borderRadius: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
               <span style={{ opacity: 0.8 }}>电视音量</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{displayedVol}%</span>
@@ -426,7 +447,7 @@ export function App() {
             />
             <button
               onClick={() => send({ action: 'immersive' }, '已切换电视沉浸模式')}
-              style={{ ...pillBtn, width: '100%', marginTop: '12px', padding: '11px 14px', fontSize: '14px' }}
+              style={{ ...pillBtn, width: '100%', marginTop: '12px', padding: '11px 14px', fontSize: '14px', color: 'var(--aura-gold)', background: 'rgba(230,200,140,0.10)', borderColor: 'rgba(230,200,140,0.35)' }}
             >
               一键切换电视沉浸态
             </button>
@@ -439,7 +460,7 @@ export function App() {
           <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
             {(['albums', 'artists', 'folders', null] as const).map((key, i) =>
               <button key={i} aria-pressed={kind === key}
-                style={{ ...pillBtn, flex: 1, padding: '10px 0', background: kind === key ? '#34579a' : 'transparent' }}
+                style={{ ...pillBtn, flex: 1, padding: '10px 0', background: kind === key ? 'rgba(255,255,255,0.16)' : 'transparent', borderColor: kind === key ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.10)' }}
                 onClick={() => { setKind(key); setGroup(null); }}>
                 {['专辑', '艺术家', '文件夹', '搜索'][i]}
               </button>)}
@@ -467,8 +488,8 @@ export function App() {
                 style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
               >
                 <div style={{ fontSize: '15px', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
-                <div style={{ fontSize: '12px', opacity: 0.62, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {t.artist} · {t.album} · {t.codec}
+                <div style={{ fontSize: '12px', opacity: 0.72, marginTop: '3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {t.artist} · {t.album} · <span class={isLosslessCodec(t.codec) ? 'aura-inline-gold' : ''}>{t.codec}</span>
                 </div>
               </div>
               <button
@@ -510,7 +531,7 @@ export function App() {
             <div style={{ marginBottom: '20px' }}>
               <div style={{ fontSize: '13px', opacity: 0.68, marginBottom: '8px' }}>已接入音源（{savedSources.length}）</div>
               {savedSources.map((s) => (
-                <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '8px', borderRadius: '14px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                <div key={s.id} class="aura-glass-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '8px', borderRadius: '16px' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: '14px', fontWeight: 550, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {s.name} · <span style={{ opacity: 0.72 }}>{s.trackCount} 首</span>
@@ -537,7 +558,7 @@ export function App() {
             </div>
           )}
 
-          <div style={{ padding: '16px', borderRadius: '18px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div class="aura-glass" style={{ padding: '16px', borderRadius: '20px' }}>
             <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>添加私有曲库</div>
             <div style={{ fontSize: '12px', opacity: 0.65, marginBottom: '12px' }}>直接输入内网 IP 与端口即可，无需手打 http://</div>
 
@@ -554,8 +575,9 @@ export function App() {
                     ...pillBtn,
                     flex: 1,
                     padding: '9px 6px',
-                    background: sourceForm.type === type ? 'rgba(59,130,246,0.45)' : 'rgba(255,255,255,0.07)',
-                    borderColor: sourceForm.type === type ? 'rgba(96,165,250,0.75)' : 'rgba(255,255,255,0.14)'
+                    background: sourceForm.type === type ? 'rgba(230,200,140,0.16)' : 'rgba(255,255,255,0.06)',
+                    borderColor: sourceForm.type === type ? 'rgba(230,200,140,0.55)' : 'rgba(255,255,255,0.12)',
+                    color: sourceForm.type === type ? 'var(--aura-gold)' : '#fff'
                   }}
                 >
                   {label}
@@ -607,7 +629,7 @@ export function App() {
               <button disabled={busy} onClick={handleTest} style={{ ...pillBtn, flex: 1, padding: '11px' }}>
                 测试连接
               </button>
-              <button disabled={busy} onClick={handleSave} style={{ ...pillBtn, flex: 1.3, padding: '11px', background: '#3b82f6', borderColor: '#60a5fa', fontWeight: 600 }}>
+              <button disabled={busy} onClick={handleSave} style={{ ...pillBtn, flex: 1.3, padding: '11px', background: '#F7F8FB', borderColor: '#FFFFFF', color: '#090B10', fontWeight: 650, boxShadow: '0 10px 24px rgba(255,255,255,0.12)' }}>
                 验证并保存扫描
               </button>
             </div>
@@ -619,7 +641,7 @@ export function App() {
             )}
           </div>
 
-          <div style={{ marginTop: '16px', padding: '14px 16px', borderRadius: '16px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+          <div class="aura-glass-soft" style={{ marginTop: '16px', padding: '14px 16px', borderRadius: '16px' }}>
             <div style={{ fontSize: '13px', opacity: 0.8, marginBottom: '8px' }}>上传 .lrc 歌词绑定当前播放曲目</div>
             <input type="file" accept=".lrc,.txt" onChange={handleLrcUpload} style={{ fontSize: '13px', width: '100%' }} />
           </div>
@@ -642,12 +664,13 @@ export function App() {
               onClick={() => setTab(key)}
               style={{
                 flex: 1,
-                background: active ? 'rgba(255,255,255,0.12)' : 'transparent',
+                background: active ? 'rgba(230,200,140,0.14)' : 'transparent',
                 border: 'none',
+                boxShadow: active ? 'inset 0 0 0 1px rgba(230,200,140,0.24)' : 'none',
                 borderRadius: '12px',
                 padding: '9px 0',
                 margin: '0 3px',
-                color: active ? '#fff' : 'rgba(255,255,255,0.52)',
+                color: active ? '#E6C88C' : 'rgba(255,255,255,0.55)',
                 fontSize: '14px',
                 fontWeight: active ? 600 : 400
               }}
@@ -662,12 +685,13 @@ export function App() {
 }
 
 const pillBtn = {
-  background: 'rgba(255,255,255,0.10)',
-  border: '1px solid rgba(255,255,255,0.16)',
+  background: 'linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.05))',
+  border: '1px solid rgba(255,255,255,0.14)',
   borderRadius: '12px',
   padding: '8px 14px',
   color: '#fff',
-  fontSize: '13px'
+  fontSize: '13px',
+  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14)'
 };
 
 const transportBtn = {
@@ -675,9 +699,10 @@ const transportBtn = {
   height: '52px',
   padding: 0,
   borderRadius: '999px',
-  background: 'rgba(255,255,255,0.10)',
-  border: '1px solid rgba(255,255,255,0.16)',
+  background: 'linear-gradient(180deg, rgba(255,255,255,0.11), rgba(255,255,255,0.035))',
+  border: '1px solid rgba(255,255,255,0.14)',
   color: '#ffffff',
+  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), 0 8px 20px rgba(0,0,0,0.30)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -690,23 +715,23 @@ const playBtn = {
   height: '68px',
   padding: 0,
   borderRadius: '999px',
-  background: '#ffffff',
-  border: 'none',
-  color: '#0d0f14',
+  background: 'linear-gradient(180deg, #FFFFFF, #EDF0F5)',
+  border: '1px solid rgba(255,255,255,0.65)',
+  color: '#090B10',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
   lineHeight: 0,
   cursor: 'pointer',
-  boxShadow: '0 10px 28px rgba(255,255,255,0.24)'
+  boxShadow: '0 12px 34px rgba(255,255,255,0.24), 0 0 0 1px rgba(255,255,255,0.28), 0 0 32px rgba(230,200,140,0.10)'
 };
 
 const iconActionBtn = {
   width: '32px',
   height: '32px',
   borderRadius: '10px',
-  background: 'rgba(255,255,255,0.08)',
-  border: 'none',
+  background: 'rgba(255,255,255,0.06)',
+  border: '1px solid rgba(255,255,255,0.10)',
   color: '#fff',
   fontSize: '14px',
   flexShrink: 0
@@ -716,9 +741,10 @@ const inputStyle = {
   width: '100%',
   padding: '11px 14px',
   marginBottom: '10px',
-  borderRadius: '12px',
-  border: '1px solid rgba(255,255,255,0.15)',
-  background: 'rgba(255,255,255,0.08)',
+  borderRadius: '14px',
+  border: '1px solid rgba(255,255,255,0.14)',
+  background: 'linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.035))',
+  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.10)',
   color: '#fff',
   fontSize: '16px',
   boxSizing: 'border-box' as const
@@ -752,7 +778,7 @@ function Browser({ kind, group, select, send, sources }: {
       <button style={pillBtn} onClick={() => select(null)}>‹ 返回</button>
       <h3 style={{ overflowWrap: 'anywhere' }}>{group.name || '未命名'}</h3>
       {tracks.length > 0 && <div style={{ display: 'flex', gap: 8 }}>
-        <button style={{ ...pillBtn, background: '#34579a' }}
+        <button style={{ ...pillBtn, background: '#F7F8FB', borderColor: '#FFFFFF', color: '#090B10', fontWeight: 650 }}
           onClick={() => send(groupCommand(tracks, false), '开始播放')}>
           ▶ {kind === 'albums' ? '整张播放' : '全部播放'} · {tracks.length} 首
         </button>

@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -166,29 +168,61 @@ fun SettingsScreen(
                 modifier = Modifier.width(216.dp).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    text = "PREFERENCES",
+                    style = typography.eyebrow,
+                    color = AuraColors.HiResGold.copy(alpha = 0.78f),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
                 SettingsCategory.entries.forEachIndexed { idx, cat ->
                     val selected = cat == selectedCategory
-                    Box(
+                    GlassSurface(
+                        style = if (selected) GlassStyle.Pill else GlassStyle.Card,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (idx == 0) Modifier.focusRequester(railFocusRequester) else Modifier)
                             .focusProperties { right = rightFirstFocus }
                             .auraSpringFocus(
-                                glowColor = accentColor,
+                                glowColor = if (selected) AuraColors.HiResGold else accentColor,
                                 focusedScale = 1.03f,
-                                cornerRadius = 14.dp,
+                                cornerRadius = 16.dp,
                                 onFocused = { selectedCategory = cat }
                             )
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
                             .clickable { selectedCategory = cat }
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
-                        Text(
-                            text = cat.label,
-                            style = typography.listTitle,
-                            color = if (selected) AuraColors.TextPrimary else AuraColors.TextSecondary
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (selected) AuraColors.HiResGoldBg else Color.Transparent)
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 8.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) AuraColors.HiResGold else Color.White.copy(alpha = 0.24f)
+                                    )
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = "0${idx + 1}",
+                                    style = typography.microBadge,
+                                    color = if (selected) AuraColors.HiResGold else AuraColors.TextSecondary.copy(alpha = 0.55f)
+                                )
+                                Text(
+                                    text = cat.label,
+                                    style = typography.listTitle,
+                                    color = if (selected) AuraColors.TextPrimary else AuraColors.TextSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -207,22 +241,29 @@ fun SettingsScreen(
                                 contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)
                             ) {
                                 item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("已接入音源 (${sources.size})", style = typography.titleLarge)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            SettingsActionButton(
-                                                label = if (showAddSourceForm) "收起表单" else "+ 手动添加音源",
-                                                glowColor = accentColor,
-                                                modifier = Modifier.focusRequester(rightFirstFocus)
-                                            ) {
-                                                showAddSourceForm = !showAddSourceForm
-                                                viewModel.clearManualAddStatus()
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "SOURCE LIBRARY",
+                                            style = typography.eyebrow,
+                                            color = AuraColors.HiResGold.copy(alpha = 0.78f)
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("已接入音源 (${sources.size})", style = typography.titleLarge)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                SettingsActionButton(
+                                                    label = if (showAddSourceForm) "收起表单" else "+ 手动添加音源",
+                                                    glowColor = accentColor,
+                                                    modifier = Modifier.focusRequester(rightFirstFocus)
+                                                ) {
+                                                    showAddSourceForm = !showAddSourceForm
+                                                    viewModel.clearManualAddStatus()
+                                                }
+                                                SettingsActionButton("扫描本地 / U 盘", accentColor, onClick = triggerLocalScan)
                                             }
-                                            SettingsActionButton("扫描本地 / U 盘", accentColor, onClick = triggerLocalScan)
                                         }
                                     }
                                 }
@@ -239,19 +280,19 @@ fun SettingsScreen(
 
                                 if (showAddSourceForm) {
                                     item {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.White.copy(alpha = 0.06f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                                                .padding(16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        GlassSurface(
+                                            style = GlassStyle.Card,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = "按【方向键】选择字段，按【OK 键】再弹出输入法，避免误弹键盘",
-                                                style = typography.microBadge
-                                            )
+                                            Column(
+                                                modifier = Modifier.padding(16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "按【方向键】选择字段，按【OK 键】再弹出输入法，避免误弹键盘",
+                                                    style = typography.microBadge
+                                                )
 
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 listOf(
@@ -260,15 +301,28 @@ fun SettingsScreen(
                                                     SourceType.SMB to "SMB / NAS"
                                                 ).forEach { (type, label) ->
                                                     val active = formType == type
-                                                    Box(
+                                                    GlassSurface(
+                                                        style = if (active) GlassStyle.Pill else GlassStyle.Card,
+                                                        shape = RoundedCornerShape(999.dp),
                                                         modifier = Modifier
-                                                            .auraSpringFocus(accentColor, focusedScale = 1.04f, cornerRadius = 10.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(if (active) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                                                            .auraSpringFocus(
+                                                                glowColor = if (active) AuraColors.HiResGold else accentColor,
+                                                                focusedScale = 1.04f,
+                                                                cornerRadius = 999.dp
+                                                            )
                                                             .clickable { formType = type }
-                                                            .padding(horizontal = 14.dp, vertical = 8.dp)
                                                     ) {
-                                                        Text(label, style = typography.microBadge, color = AuraColors.TextPrimary)
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .background(if (active) AuraColors.HiResGoldBg else Color.Transparent)
+                                                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                                        ) {
+                                                            Text(
+                                                                label,
+                                                                style = typography.microBadge,
+                                                                color = if (active) AuraColors.HiResGold else AuraColors.TextPrimary
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -393,6 +447,7 @@ fun SettingsScreen(
                                                 }
                                             }
                                         }
+                                        }
                                     }
                                 }
 
@@ -418,58 +473,62 @@ fun SettingsScreen(
 
                                 if (sources.isEmpty() && !showAddSourceForm) {
                                     item {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.White.copy(alpha = 0.06f))
-                                                .padding(16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        GlassSurface(
+                                            style = GlassStyle.Card,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            if (pairingUrl.isNotBlank()) {
-                                                QrCodeImage(content = pairingUrl, size = 104.dp)
-                                            }
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text("还没有外部音源，两种方式快速接入：", style = typography.listTitle)
-                                                Text("1. 微信 / 手机浏览器扫左侧二维码，直接粘贴 Navidrome / WebDAV / SMB 地址（免填 http://）", style = typography.microBadge)
-                                                Text("2. 或点上方【+ 手动添加音源】或【扫描本地 / U 盘】", style = typography.microBadge)
+                                            Row(
+                                                modifier = Modifier.padding(16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (pairingUrl.isNotBlank()) {
+                                                    QrCodeImage(content = pairingUrl, size = 104.dp)
+                                                }
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text("还没有外部音源，两种方式快速接入：", style = typography.listTitle)
+                                                    Text("1. 微信 / 手机浏览器扫左侧二维码，直接粘贴 Navidrome / WebDAV / SMB 地址（免填 http://）", style = typography.microBadge)
+                                                    Text("2. 或点上方【+ 手动添加音源】或【扫描本地 / U 盘】", style = typography.microBadge)
+                                                }
                                             }
                                         }
                                     }
                                 }
 
                                 items(sources, key = { it.id }) { src ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.07f))
-                                            .padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    GlassSurface(
+                                        style = GlassStyle.Card,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                "${src.name} (${if (src.isOnline) "在线" else "离线软隐藏"})",
-                                                style = typography.listTitle,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                "${src.type} · ${src.trackCount} 首 · ${src.host}",
-                                                style = typography.microBadge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            SettingsActionButton("刷新", accentColor) { viewModel.rescanSource(src) }
-                                            SettingsActionButton("删除", AuraColors.DangerAccent) {
-                                                pendingDialog = ConfirmDialogState.DeleteSource(src)
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    "${src.name} (${if (src.isOnline) "在线" else "离线软隐藏"})",
+                                                    style = typography.listTitle,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    "${src.type} · ${src.trackCount} 首 · ${src.host}",
+                                                    style = typography.microBadge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SettingsActionButton("刷新", accentColor) { viewModel.rescanSource(src) }
+                                                SettingsActionButton("删除", AuraColors.DangerAccent) {
+                                                    pendingDialog = ConfirmDialogState.DeleteSource(src)
+                                                }
                                             }
                                         }
                                     }
@@ -484,7 +543,14 @@ fun SettingsScreen(
                                 contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)
                             ) {
                                 item {
-                                    Text("声学场景预设（焦点移入即试听，按 OK 锁定）", style = typography.titleLarge)
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "ACOUSTIC PROFILES",
+                                            style = typography.eyebrow,
+                                            color = AuraColors.HiResGold.copy(alpha = 0.78f)
+                                        )
+                                        Text("声学场景预设（焦点移入即试听，按 OK 锁定）", style = typography.titleLarge)
+                                    }
                                 }
                                 itemsIndexed(presetRows) { rowIdx, rowPresets ->
                                     Row(
@@ -493,7 +559,9 @@ fun SettingsScreen(
                                     ) {
                                         rowPresets.forEachIndexed { colIdx, preset ->
                                             val locked = settings.acousticPreset == preset
-                                            Column(
+                                            GlassSurface(
+                                                style = GlassStyle.Card,
+                                                shape = RoundedCornerShape(16.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .then(
@@ -504,19 +572,41 @@ fun SettingsScreen(
                                                         }
                                                     )
                                                     .auraSpringFocus(
-                                                        glowColor = accentColor,
+                                                        glowColor = if (locked) AuraColors.HiResGold else accentColor,
                                                         focusedScale = 1.04f,
                                                         cornerRadius = 16.dp,
                                                         onFocused = { viewModel.previewAcousticPreset(preset) }
                                                     )
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(if (locked) accentColor.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f))
                                                     .clickable { viewModel.lockAcousticPreset(preset) }
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                Text(if (locked) "${preset.title} ✓" else preset.title, style = typography.listTitle)
-                                                Text(preset.subtitle, style = typography.microBadge)
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(if (locked) AuraColors.HiResGoldBg else Color.Transparent)
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .clip(CircleShape)
+                                                                .background(
+                                                                    if (locked) AuraColors.HiResGold
+                                                                    else Color.White.copy(alpha = 0.28f)
+                                                                )
+                                                        )
+                                                        Text(
+                                                            text = if (locked) "${preset.title} ✓" else preset.title,
+                                                            style = typography.listTitle,
+                                                            color = if (locked) AuraColors.HiResGold else AuraColors.TextPrimary
+                                                        )
+                                                    }
+                                                    Text(preset.subtitle, style = typography.microBadge)
+                                                }
                                             }
                                         }
                                     }
@@ -578,59 +668,80 @@ fun SettingsScreen(
                             ) {
                                 item {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(Color.White.copy(alpha = 0.06f))
-                                            .padding(18.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(22.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (pairingUrl.isNotBlank()) {
-                                            QrCodeImage(content = pairingUrl, size = 136.dp)
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "DEVICE & REMOTE",
+                                                style = typography.eyebrow,
+                                                color = AuraColors.HiResGold.copy(alpha = 0.78f)
+                                            )
+                                            Text("手机遥控与关于", style = typography.titleLarge)
                                         }
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        VersionStatusBadge(installedVersion)
+                                    }
+                                }
+                                item {
+                                    GlassSurface(
+                                        style = GlassStyle.Card,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(18.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("手机扫码 Web / PWA 遥控器", style = typography.titleLarge)
-                                            Text("局域网地址：${lanBaseUrl.ifBlank { "启动中..." }}", style = typography.subtitle)
-                                            Text("手机浏览器可“添加到主屏幕”，随时选歌、切歌、添音源。", style = typography.microBadge)
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            SettingsActionButton(
-                                                label = "重置配对码（吊销旧手机连接）",
-                                                glowColor = AuraColors.DangerAccent,
-                                                modifier = Modifier.focusRequester(rightFirstFocus)
+                                            if (pairingUrl.isNotBlank()) {
+                                                QrCodeImage(content = pairingUrl, size = 136.dp)
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                viewModel.resetPairingCode()
+                                                Text("手机扫码 Web / PWA 遥控器", style = typography.titleLarge)
+                                                Text("局域网地址：${lanBaseUrl.ifBlank { "启动中..." }}", style = typography.subtitle)
+                                                Text("手机浏览器可“添加到主屏幕”，随时选歌、切歌、添音源。", style = typography.microBadge)
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                SettingsActionButton(
+                                                    label = "重置配对码（吊销旧手机连接）",
+                                                    glowColor = AuraColors.DangerAccent,
+                                                    modifier = Modifier.focusRequester(rightFirstFocus)
+                                                ) {
+                                                    viewModel.resetPairingCode()
+                                                }
                                             }
                                         }
                                     }
                                 }
 
                                 item {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.07f))
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    GlassSurface(
+                                        style = GlassStyle.Card,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("4K 封面缓存", style = typography.listTitle)
-                                            Text(
-                                                "当前已用 ${String.format(java.util.Locale.getDefault(), "%.1f", cacheSizeMb)} MB（自动上限 500 MB，超出自动清理旧封面）",
-                                                style = typography.microBadge
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        SettingsActionButton("清理缓存", AuraColors.DangerAccent) {
-                                            pendingDialog = ConfirmDialogState.ClearCache
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text("4K 封面缓存", style = typography.listTitle)
+                                                Text(
+                                                    "当前已用 ${String.format(java.util.Locale.getDefault(), "%.1f", cacheSizeMb)} MB（自动上限 500 MB，超出自动清理旧封面）",
+                                                    style = typography.microBadge
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            SettingsActionButton("清理缓存", AuraColors.DangerAccent) {
+                                                pendingDialog = ConfirmDialogState.ClearCache
+                                            }
                                         }
                                     }
                                 }
@@ -671,16 +782,17 @@ fun SettingsScreen(
                                         is UpdateUiState.ReadyToInstall -> "立即安装"
                                         else -> "检查更新"
                                     }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.07f))
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    GlassSurface(
+                                        style = GlassStyle.Card,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
                                             modifier = Modifier.weight(1f),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
@@ -711,6 +823,7 @@ fun SettingsScreen(
                                                 )
                                             }
                                         }
+                                        }
                                     }
                                 }
 
@@ -719,7 +832,13 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text("露娜唱片 · LunaGlass v$installedVersion", style = typography.listTitle)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            VersionStatusBadge(installedVersion)
+                                            Text("当前已安装正式版", style = typography.microBadge)
+                                        }
                                         Text(
                                             "开源技术栈：Jetpack Compose for TV · Media3 · Room · Coil 3 · SMBJ · Ktor",
                                             style = typography.microBadge
@@ -775,24 +894,27 @@ private fun TvFieldButtonRow(
     onClick: () -> Unit
 ) {
     val typography = LocalAuraTypography.current
-    Column(
+    GlassSurface(
+        style = GlassStyle.Card,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .auraSpringFocus(accentColor, focusedScale = 1.02f, cornerRadius = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .auraSpringFocus(accentColor, focusedScale = 1.02f, cornerRadius = 14.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(label, style = typography.microBadge, color = AuraColors.TextSecondary)
-        Text(
-            text = value.ifBlank { placeholder },
-            style = typography.listTitle,
-            color = if (value.isNotBlank()) AuraColors.TextPrimary else AuraColors.TextSecondary.copy(alpha = 0.55f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(label, style = typography.microBadge, color = AuraColors.TextSecondary)
+            Text(
+                text = value.ifBlank { placeholder },
+                style = typography.listTitle,
+                color = if (value.isNotBlank()) AuraColors.TextPrimary else AuraColors.TextSecondary.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -944,30 +1066,52 @@ private fun SettingsToggleRow(
     modifier: Modifier = Modifier
 ) {
     val typography = LocalAuraTypography.current
-    Row(
+    GlassSurface(
+        style = GlassStyle.Card,
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
-            .auraSpringFocus(accentColor, focusedScale = 1.02f, cornerRadius = 14.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.07f))
+            .auraSpringFocus(accentColor, focusedScale = 1.02f, cornerRadius = 16.dp)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, style = typography.listTitle)
-            Text(subtitle, style = typography.microBadge)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(title, style = typography.listTitle)
+                Text(subtitle, style = typography.microBadge)
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            GlassSurface(
+                style = GlassStyle.Pill,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (checked) AuraColors.HiResGold else Color.White.copy(alpha = 0.28f))
+                    )
+                    Text(
+                        text = valueOverride ?: if (checked) "已开启" else "已关闭",
+                        style = typography.microBadge,
+                        color = if (checked) AuraColors.HiResGold else AuraColors.TextSecondary
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = valueOverride ?: if (checked) "已开启" else "已关闭",
-            style = typography.listTitle,
-            color = if (checked) AuraColors.TextPrimary else AuraColors.TextSecondary
-        )
     }
 }
 
@@ -979,14 +1123,46 @@ private fun SettingsActionButton(
     onClick: () -> Unit
 ) {
     val typography = LocalAuraTypography.current
-    Box(
+    GlassSurface(
+        style = GlassStyle.Pill,
+        shape = RoundedCornerShape(999.dp),
         modifier = modifier
-            .auraSpringFocus(glowColor, focusedScale = 1.05f, cornerRadius = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(glowColor.copy(alpha = 0.25f))
+            .auraSpringFocus(glowColor, focusedScale = 1.05f, cornerRadius = 999.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Text(label, style = typography.microBadge, color = AuraColors.TextPrimary)
+        Box(
+            modifier = Modifier
+                .background(glowColor.copy(alpha = 0.20f))
+                .padding(horizontal = 16.dp, vertical = 9.dp)
+        ) {
+            Text(label, style = typography.microBadge, color = AuraColors.TextPrimary)
+        }
+    }
+}
+
+@Composable
+private fun VersionStatusBadge(versionName: String) {
+    val typography = LocalAuraTypography.current
+    GlassSurface(
+        style = GlassStyle.Pill,
+        shape = RoundedCornerShape(999.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(AuraColors.HiResGold)
+            )
+            Text(
+                text = "LunaGlass v$versionName",
+                style = typography.microBadge,
+                color = AuraColors.HiResGold
+            )
+        }
     }
 }

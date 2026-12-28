@@ -82,17 +82,17 @@ private fun createTileableNoiseBitmap(size: Int = 128): ImageBitmap {
 /**
  * 60fps GPU-accelerated dynamic ambient background:
  * - Zero per-frame Bitmap allocations or CPU texture uploads (pure GPU radial gradients)
- * - 650ms smooth color transitions + optional 2.5% film-grain anti-banding
+ * - 750ms smooth color transitions + cinema edge vignette + 4K film-grain anti-banding
  */
 @Composable
 fun AmbientBackground(
     palette: AmbientPalette,
     modifier: Modifier = Modifier,
-    dimAlpha: Float = 0.52f,
+    dimAlpha: Float = 0.50f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val performanceMode = LocalPerformanceMode.current
-    val animSpec = tween<Color>(durationMillis = 650, easing = FastOutSlowInEasing)
+    val animSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
     val animPrimary by animateColorAsState(palette.primary, animSpec, label = "ambientPrimary")
     val animSecondary by animateColorAsState(palette.secondary, animSpec, label = "ambientSecondary")
@@ -113,24 +113,32 @@ fun AmbientBackground(
             val w = size.width
             val h = size.height
 
-            // Base deep canvas
+            // Base deep obsidian canvas
             drawRect(color = AuraColors.DeepBackdrop)
 
             // Blob 1: Primary upper-left diffuse glow (pure GPU shader)
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(animPrimary.copy(alpha = 0.78f), Color.Transparent),
-                    center = Offset(w * 0.25f, h * 0.30f),
-                    radius = (w * 0.65f).coerceAtLeast(1f)
+                    colors = listOf(
+                        animPrimary.copy(alpha = 0.84f),
+                        animPrimary.copy(alpha = 0.30f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.22f, h * 0.28f),
+                    radius = (w * 0.68f).coerceAtLeast(1f)
                 )
             )
 
             // Blob 2: Secondary lower-right diffuse glow
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(animSecondary.copy(alpha = 0.70f), Color.Transparent),
-                    center = Offset(w * 0.78f, h * 0.72f),
-                    radius = (w * 0.60f).coerceAtLeast(1f)
+                    colors = listOf(
+                        animSecondary.copy(alpha = 0.76f),
+                        animSecondary.copy(alpha = 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.80f, h * 0.76f),
+                    radius = (w * 0.62f).coerceAtLeast(1f)
                 )
             )
 
@@ -138,15 +146,27 @@ fun AmbientBackground(
                 // Blob 3: Accent subtle center-top highlight
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(animAccent.copy(alpha = 0.38f), Color.Transparent),
-                        center = Offset(w * 0.62f, h * 0.22f),
-                        radius = (w * 0.45f).coerceAtLeast(1f)
+                        colors = listOf(animAccent.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(w * 0.58f, h * 0.16f),
+                        radius = (w * 0.46f).coerceAtLeast(1f)
                     )
                 )
             }
 
             // Contrast protection scrim
-            drawRect(color = AuraColors.DeepBackdrop.copy(alpha = dimAlpha.coerceIn(0.45f, 0.60f)))
+            drawRect(color = AuraColors.DeepBackdrop.copy(alpha = dimAlpha.coerceIn(0.42f, 0.60f)))
+
+            // Cinema-grade edge vignette to focus attention on center content
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        AuraColors.DeepBackdrop.copy(alpha = 0.44f)
+                    ),
+                    center = Offset(w * 0.5f, h * 0.46f),
+                    radius = (w * 0.74f).coerceAtLeast(1f)
+                )
+            )
 
             // 4K anti-banding film-grain noise overlay
             if (noiseBrush != null) {
